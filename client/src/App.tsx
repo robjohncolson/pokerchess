@@ -1,18 +1,27 @@
-import { useEffect, useState } from 'react';
-import { BrainCircuit, Crown, LayoutGrid, Spade, Sparkles } from 'lucide-react';
-import type { HealthStatus, UserProfile } from '../../shared/types';
-import { api } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { BrainCircuit, Crown, LayoutGrid, Radio, Spade, Sparkles } from 'lucide-react';
+import type { HealthStatus, LiveLobbyState, UserProfile } from '../../shared/types';
+import { api, getOrCreatePlayerId } from './api';
 import { Hub } from './components/Hub';
 import { PokerTrainer } from './components/poker/PokerTrainer';
 import { ChessTrainer } from './components/chess/ChessTrainer';
 import { InterpersonalLab } from './components/lab/InterpersonalLab';
+import { LiveLobby } from './components/live/LiveLobby';
+import { playNotifyChime, showBrowserNotification } from './utils/sound';
 
-export type ActiveTab = 'hub' | 'poker' | 'chess' | 'lab';
+export type ActiveTab = 'hub' | 'live' | 'poker' | 'chess' | 'lab';
 
 export default function App() {
   const [tab, setTab] = useState<ActiveTab>('hub');
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [lobby, setLobby] = useState<LiveLobbyState | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [initialJoinCode, setInitialJoinCode] = useState<string | null>(null);
+
+  const playerIdRef = useRef<string>(getOrCreatePlayerId());
+  const seenOpenKeysRef = useRef<Set<string>>(new Set());
+  const firstPollDoneRef = useRef<boolean>(false);
 
   const refreshMeta = async () => {
     try {
@@ -26,13 +35,92 @@ export default function App() {
 
   useEffect(() => {
     refreshMeta();
+
+    // Support direct ?join=CODE and ?tab=live deep links
+    const params = new URLSearchParams(window.location.search);
+    const join = params.get('join');
+    const requestedTab = params.get('tab');
+    if (join) {
+      setInitialJoinCode(join.trim().toUpperCase());
+      setTab('live');
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (requestedTab === 'live') {
+      setTab('live');
+      window.history.replaceState({}, '', window.location.pathname);
+    }
   }, []);
 
-  const navItems: { id: ActiveTab; label: string; icon: typeof LayoutGrid; accent: string }[] = [
+  // Poll live lobby every 4s for presence & notifications
+  useEffect(() => {
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const next = await api.getLiveLobby();
+        const openKeys = new Set<string>();
+        const newAlerts: string[] = [];
+
+        for (const p of next.onlinePlayers) {
+          if (
+            p.playerId !== playerIdRef.current &&
+            (p.status === 'open_chess' || p.status === 'open_poker')
+          ) {
+            const k = `p:${p.playerId}:${p.status}`;
+            openKeys.add(k);
+            if (firstPollDoneRef.current && !seenOpenKeysRef.current.has(k)) {
+              newAlerts.push(
+                `${p.displayName} is open for ${p.status === 'open_chess' ? 'Chess' : 'Poker'}!`
+              );
+            }
+          }
+        }
+        for (const r of next.openRooms) {
+          if (r.status === 'waiting') {
+            const k = `r:${r.roomId}`;
+            openKeys.add(k);
+            if (firstPollDoneRef.current && !seenOpenKeysRef.current.has(k)) {
+              newAlerts.push(`${r.hostName} opened a live ${r.gameType} room (${r.roomId}).`);
+            }
+          }
+        }
+
+        if (firstPollDoneRef.current && newAlerts.length > 0) {
+          if (soundEnabled) playNotifyChime();
+          showBrowserNotification('PokerChess Live Player', newAlerts[0], () => setTab('live'));
+        }
+
+        seenOpenKeysRef.current = openKeys;
+        firstPollDoneRef.current = true;
+        setLobby(next);
+      } catch {
+        // ignore transient errors
+      }
+    };
+
+    poll();
+    const interval = setInterval(poll, 4500);
+    return () => clearInterval(interval);
+  }, [soundEnabled]);
+
+  const liveBadgeCount = lobby
+    ? lobby.onlinePlayers.filter(
+        (p) =>
+          p.playerId !== playerIdRef.current &&
+          (p.status === 'open_chess' || p.status === 'open_poker')
+      ).length + lobby.openRooms.filter((r) => r.status === 'waiting').length
+    : 0;
+
+  const navItems: {
+    id: ActiveTab;
+    label: string;
+    icon: typeof LayoutGrid;
+    accent: string;
+    badge?: number;
+  }[] = [
     { id: 'hub', label: 'Hub', icon: LayoutGrid, accent: 'text-slate-100' },
-    { id: 'poker', label: 'Poker Companion', icon: Spade, accent: 'text-emerald-400' },
-    { id: 'chess', label: 'Chess Trainer', icon: Crown, accent: 'text-amber-400' },
-    { id: 'lab', label: 'Interpersonal Lab', icon: BrainCircuit, accent: 'text-purple-400' },
+    { id: 'live', label: 'Live Match', icon: Radio, accent: 'text-rose-400', badge: liveBadgeCount },
+    { id: 'poker', label: 'Poker AI', icon: Spade, accent: 'text-emerald-400' },
+    { id: 'chess', label: 'Chess AI', icon: Crown, accent: 'text-amber-400' },
+    { id: 'lab', label: 'Lab', icon: BrainCircuit, accent: 'text-purple-400' },
   ];
 
   const algoUnlocked = profile?.progression.deepseekRecommendedUnlocked ?? false;
@@ -69,7 +157,7 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
                     active
                       ? 'bg-slate-800 text-white shadow-sm border border-slate-700/70'
                       : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -77,6 +165,11 @@ export default function App() {
                 >
                   <Icon className={`w-4 h-4 ${active ? item.accent : ''}`} />
                   {item.label}
+                  {item.badge && item.badge > 0 ? (
+                    <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500 text-slate-950 animate-pulse">
+                      {item.badge}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -129,6 +222,11 @@ export default function App() {
               >
                 <Icon className={`w-3.5 h-3.5 ${active ? item.accent : ''}`} />
                 {item.label}
+                {item.badge && item.badge > 0 ? (
+                  <span className="px-1.5 rounded-full text-[10px] font-bold bg-emerald-500 text-slate-950">
+                    {item.badge}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -140,7 +238,19 @@ export default function App() {
           <Hub
             health={health}
             profile={profile}
+            liveCount={liveBadgeCount}
             onNavigate={setTab}
+          />
+        )}
+        {tab === 'live' && (
+          <LiveLobby
+            lobby={lobby}
+            health={health}
+            soundEnabled={soundEnabled}
+            onToggleSound={() => setSoundEnabled(!soundEnabled)}
+            initialJoinCode={initialJoinCode}
+            onClearJoinCode={() => setInitialJoinCode(null)}
+            onLobbyChange={setLobby}
           />
         )}
         {tab === 'poker' && (

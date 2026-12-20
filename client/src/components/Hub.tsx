@@ -4,6 +4,7 @@ import {
   Crown,
   Eye,
   Layers,
+  Radio,
   ShieldCheck,
   Spade,
   Sparkles,
@@ -15,10 +16,11 @@ import type { ActiveTab } from '../App';
 interface HubProps {
   health: HealthStatus | null;
   profile: UserProfile | null;
+  liveCount?: number;
   onNavigate: (tab: ActiveTab) => void;
 }
 
-export function Hub({ health, profile, onNavigate }: HubProps) {
+export function Hub({ health, profile, liveCount = 0, onNavigate }: HubProps) {
   const prog = profile?.progression;
   const pokerDone = prog ? Math.min(prog.pokerHandsAlgorithm, prog.pokerTargetHands) : 0;
   const pokerTarget = prog?.pokerTargetHands ?? 5;
@@ -48,11 +50,23 @@ export function Hub({ health, profile, onNavigate }: HubProps) {
 
           <div className="flex flex-wrap gap-3 pt-2">
             <button
+              onClick={() => onNavigate('live')}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-semibold text-sm transition cursor-pointer shadow-lg shadow-rose-950/50"
+            >
+              <Radio className="w-4 h-4" />
+              Play Live Human
+              {liveCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-white text-rose-950 font-bold">
+                  {liveCount} open
+                </span>
+              )}
+            </button>
+            <button
               onClick={() => onNavigate('poker')}
               className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition cursor-pointer shadow-lg shadow-emerald-950/50"
             >
               <Spade className="w-4 h-4" />
-              Open Poker Companion
+              Poker AI Trainer
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
@@ -60,7 +74,7 @@ export function Hub({ health, profile, onNavigate }: HubProps) {
               className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition cursor-pointer shadow-lg shadow-amber-950/50"
             >
               <Crown className="w-4 h-4" />
-              Open Chess Trainer
+              Chess AI Trainer
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -79,14 +93,14 @@ export function Hub({ health, profile, onNavigate }: HubProps) {
                 <Layers className="w-5 h-5 text-emerald-400" />
               </div>
               <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
-                Physical Deck Default
+                Digital + Physical Toggle
               </span>
             </div>
             <h2 className="text-xl font-semibold text-white group-hover:text-emerald-300 transition">
-              Physical-Deck Poker Companion
+              Poker Trainer (Digital or Physical Deck)
             </h2>
             <p className="text-sm text-slate-400 leading-relaxed">
-              No-Limit Texas Hold’em (Heads-Up or 3–6 player table). Enter the real cards you deal with keyboard shortcuts (<code className="text-emerald-300 font-mono">As Kh</code>) or the visual picker. Zero-leak collision remapping keeps AI lines seamless.
+              No-Limit Texas Hold’em (Heads-Up or 3–6 player table). Defaults to instant Digital Deck — or flip to Physical Deck Mode anytime to deal only your 2 cards and the board (AI holds hidden virtual cards).
             </p>
           </div>
           <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-slate-800/80">

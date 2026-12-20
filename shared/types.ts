@@ -250,3 +250,121 @@ export interface UserProfile {
   crossGameInsights: string[];
   updatedAt: string;
 }
+
+// --- Live Human-vs-Human Matchmaking DTOs ---
+
+export type LivePlayerStatus = 'browsing' | 'open_chess' | 'open_poker' | 'in_game';
+
+export interface LobbyPresence {
+  playerId: string;
+  displayName: string;
+  status: LivePlayerStatus;
+  note?: string;
+  updatedAt: number;
+}
+
+export interface OpenRoomListing {
+  roomId: string;
+  gameType: 'chess' | 'poker';
+  hostName: string;
+  hasPasscode: boolean;
+  playerCount: number;
+  maxPlayers: number;
+  status: 'waiting' | 'active';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LiveChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface LiveLobbyState {
+  onlinePlayers: LobbyPresence[];
+  openRooms: OpenRoomListing[];
+  notifyConfigured: boolean;
+  ntfyTopicMasked?: string;
+  hasWebhook?: boolean;
+}
+
+export interface LiveChessPlayerRef {
+  playerId: string;
+  displayName: string;
+}
+
+export interface LiveChessRoomPublic {
+  roomId: string;
+  version: number;
+  hostId: string;
+  hostName: string;
+  hasPasscode: boolean;
+  status: 'waiting' | 'active' | 'checkmate' | 'stalemate' | 'draw' | 'resigned';
+  winnerColor: 'w' | 'b' | 'draw' | null;
+  whitePlayer: LiveChessPlayerRef | null;
+  blackPlayer: LiveChessPlayerRef | null;
+  yourColor: 'w' | 'b' | 'spectator';
+  fen: string;
+  turn: 'w' | 'b';
+  inCheck: boolean;
+  evalCp: number;
+  lastMove: { from: string; to: string } | null;
+  legalMoves: { from: string; to: string; san: string; promotion?: string }[];
+  moveHistory: ChessMoveRecord[];
+  capturedByWhite: string[];
+  capturedByBlack: string[];
+  materialDeltaForYou: number;
+  chat: LiveChatMessage[];
+  rematchVotes: string[];
+  updatedAt: number;
+}
+
+export interface LivePokerSeatPublic {
+  seatIndex: number;
+  playerId: string;
+  displayName: string;
+  stack: number;
+  betThisStreet: number;
+  totalContribution: number;
+  folded: boolean;
+  allIn: boolean;
+  isDealer: boolean;
+  isSmallBlind: boolean;
+  isBigBlind: boolean;
+  positionLabel: string;
+  holeCards: CardCode[] | null;
+  lastActionLabel: string | null;
+  isYou: boolean;
+}
+
+export interface LivePokerRoomPublic {
+  roomId: string;
+  version: number;
+  hostId: string;
+  hostName: string;
+  hasPasscode: boolean;
+  maxPlayers: number;
+  smallBlind: number;
+  bigBlind: number;
+  startingStack: number;
+  status: 'waiting' | 'playing';
+  handNumber: number;
+  phase: 'waiting' | 'preflop' | 'flop' | 'turn' | 'river' | 'showdown';
+  pot: number;
+  currentBet: number;
+  minRaise: number;
+  dealerSeat: number;
+  actionSeat: number | null;
+  communityCards: CardCode[];
+  seats: LivePokerSeatPublic[];
+  yourSeatIndex: number | null;
+  legalActions: LegalPokerActions | null;
+  actionLog: PokerActionRecord[];
+  showdown: ShowdownResult | null;
+  chat: LiveChatMessage[];
+  statusMessage: string | null;
+  updatedAt: number;
+}

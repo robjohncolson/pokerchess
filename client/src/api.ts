@@ -6,6 +6,10 @@ import type {
   DealMode,
   DebriefReport,
   HealthStatus,
+  LiveChessRoomPublic,
+  LiveLobbyState,
+  LivePlayerStatus,
+  LivePokerRoomPublic,
   OpponentEngine,
   PokerActionType,
   PokerArchetypeId,
@@ -14,6 +18,40 @@ import type {
 } from '../../shared/types';
 
 const TOKEN_STORAGE_KEY = 'pokerchess_tokens';
+const PLAYER_ID_KEY = 'pokerchess_player_id';
+const DISPLAY_NAME_KEY = 'pokerchess_display_name';
+
+export function getOrCreatePlayerId(): string {
+  try {
+    let id = localStorage.getItem(PLAYER_ID_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `p_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(PLAYER_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return `p_${Date.now()}`;
+  }
+}
+
+export function getStoredDisplayName(): string {
+  try {
+    return localStorage.getItem(DISPLAY_NAME_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredDisplayName(name: string) {
+  try {
+    localStorage.setItem(DISPLAY_NAME_KEY, name.trim().slice(0, 28));
+  } catch {
+    // ignore
+  }
+}
 
 function loadTokens(): Record<string, string> {
   try {
@@ -213,4 +251,142 @@ export const api = {
       },
       id
     ),
+
+  // --- Live Human-vs-Human Matchmaking ---
+  getLiveLobby: () => request<LiveLobbyState>('/api/live/lobby'),
+
+  sendLiveHeartbeat: (opts: {
+    playerId: string;
+    displayName: string;
+    status: LivePlayerStatus;
+    note?: string;
+  }) =>
+    request<LiveLobbyState>('/api/live/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  saveLiveNotifyConfig: (opts: { ntfyTopic?: string; webhookUrl?: string }) =>
+    request<{ notifyConfigured: boolean; ntfyTopicMasked?: string; hasWebhook?: boolean }>(
+      '/api/live/notify/config',
+      {
+        method: 'POST',
+        body: JSON.stringify(opts),
+      }
+    ),
+
+  testLiveNotify: () =>
+    request<{ ok: boolean; sentTo: string[]; error?: string }>('/api/live/notify/test', {
+      method: 'POST',
+    }),
+
+  getLiveRoomMeta: (roomId: string) =>
+    request<{
+      roomId: string;
+      gameType: 'chess' | 'poker';
+      hostName: string;
+      hasPasscode: boolean;
+      status: string;
+    }>(`/api/live/rooms/${encodeURIComponent(roomId)}/meta`),
+
+  createLiveChessRoom: (opts: {
+    playerId: string;
+    displayName: string;
+    hostColor: 'w' | 'b' | 'random';
+    passcode?: string;
+  }) =>
+    request<LiveChessRoomPublic>('/api/live/chess/rooms', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  getLiveChessRoom: (roomId: string, playerId: string) =>
+    request<LiveChessRoomPublic>(
+      `/api/live/chess/rooms/${encodeURIComponent(roomId)}?playerId=${encodeURIComponent(playerId)}`
+    ),
+
+  joinLiveChessRoom: (roomId: string, opts: { playerId: string; displayName: string; passcode?: string }) =>
+    request<LiveChessRoomPublic>(`/api/live/chess/rooms/${encodeURIComponent(roomId)}/join`, {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  submitLiveChessMove: (roomId: string, opts: { playerId: string; from: string; to: string; promotion?: string }) =>
+    request<LiveChessRoomPublic>(`/api/live/chess/rooms/${encodeURIComponent(roomId)}/move`, {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  sendLiveChessChat: (roomId: string, opts: { playerId: string; displayName: string; text: string }) =>
+    request<LiveChessRoomPublic>(`/api/live/chess/rooms/${encodeURIComponent(roomId)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  resignLiveChess: (roomId: string, playerId: string) =>
+    request<LiveChessRoomPublic>(`/api/live/chess/rooms/${encodeURIComponent(roomId)}/resign`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId }),
+    }),
+
+  rematchLiveChess: (roomId: string, playerId: string) =>
+    request<LiveChessRoomPublic>(`/api/live/chess/rooms/${encodeURIComponent(roomId)}/rematch`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId }),
+    }),
+
+  getLiveChessDebrief: (roomId: string, playerId: string, useDeepSeek: boolean) =>
+    request<DebriefReport>(`/api/live/chess/rooms/${encodeURIComponent(roomId)}/debrief`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId, useDeepSeek }),
+    }),
+
+  createLivePokerRoom: (opts: {
+    playerId: string;
+    displayName: string;
+    maxPlayers: number;
+    smallBlind?: number;
+    bigBlind?: number;
+    startingStack?: number;
+    passcode?: string;
+  }) =>
+    request<LivePokerRoomPublic>('/api/live/poker/rooms', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  getLivePokerRoom: (roomId: string, playerId: string) =>
+    request<LivePokerRoomPublic>(
+      `/api/live/poker/rooms/${encodeURIComponent(roomId)}?playerId=${encodeURIComponent(playerId)}`
+    ),
+
+  joinLivePokerRoom: (roomId: string, opts: { playerId: string; displayName: string; passcode?: string }) =>
+    request<LivePokerRoomPublic>(`/api/live/poker/rooms/${encodeURIComponent(roomId)}/join`, {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  startLivePokerHand: (roomId: string, playerId: string) =>
+    request<LivePokerRoomPublic>(`/api/live/poker/rooms/${encodeURIComponent(roomId)}/start`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId }),
+    }),
+
+  submitLivePokerAction: (roomId: string, opts: { playerId: string; action: PokerActionType; amount?: number }) =>
+    request<LivePokerRoomPublic>(`/api/live/poker/rooms/${encodeURIComponent(roomId)}/action`, {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  sendLivePokerChat: (roomId: string, opts: { playerId: string; displayName: string; text: string }) =>
+    request<LivePokerRoomPublic>(`/api/live/poker/rooms/${encodeURIComponent(roomId)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  leaveLivePokerRoom: (roomId: string, playerId: string) =>
+    request<LivePokerRoomPublic>(`/api/live/poker/rooms/${encodeURIComponent(roomId)}/leave`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId }),
+    }),
 };

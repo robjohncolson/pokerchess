@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Cpu,
   EyeOff,
+  HelpCircle,
   Layers,
   RefreshCw,
   ScrollText,
@@ -33,7 +34,8 @@ interface PokerTrainerProps {
 
 export function PokerTrainer({ health, profile, onProfileChange }: PokerTrainerProps) {
   const [state, setState] = useState<PokerTableState | null>(null);
-  const [dealMode, setDealMode] = useState<DealMode>('physical');
+  const [dealMode, setDealMode] = useState<DealMode>('digital');
+  const [showPhysicalGuide, setShowPhysicalGuide] = useState<boolean>(false);
   const [numPlayers, setNumPlayers] = useState<number>(2);
   const [engine, setEngine] = useState<OpponentEngine>('algorithm');
   const [mysteryMode, setMysteryMode] = useState<boolean>(false);
@@ -131,7 +133,7 @@ export function PokerTrainer({ health, profile, onProfileChange }: PokerTrainerP
             Poker Companion Setup
           </h1>
           <p className="text-sm text-slate-400">
-            Defaulted to <strong className="text-emerald-300">Physical Deck Mode</strong> so you can deal real cards from your deck while AI opponents play distinct interpersonal styles.
+            Defaulted to <strong className="text-sky-300">Digital Deck</strong> for instant solo training, or switch to <strong className="text-emerald-300">Physical Deck Companion</strong> anytime to deal real cards with a deck on your desk.
           </p>
         </div>
 
@@ -142,6 +144,22 @@ export function PokerTrainer({ health, profile, onProfileChange }: PokerTrainerP
               Card Dealing Mode
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setDealMode('digital')}
+                className={`p-4 rounded-xl border text-left transition cursor-pointer ${
+                  dealMode === 'digital'
+                    ? 'bg-sky-500/12 border-sky-500/50 text-white'
+                    : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                }`}
+              >
+                <div className="font-semibold text-sm flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-sky-400" /> Digital Deck (Default)
+                </div>
+                <p className="text-xs text-slate-400 mt-1">
+                  App shuffles and deals everything instantly for fast drilling against AI archetypes.
+                </p>
+              </button>
               <button
                 type="button"
                 onClick={() => setDealMode('physical')}
@@ -155,26 +173,27 @@ export function PokerTrainer({ health, profile, onProfileChange }: PokerTrainerP
                   <Layers className="w-4 h-4 text-emerald-400" /> Physical Deck Companion
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Deal real cards from your deck and enter your hole cards, Flop, Turn, and River.
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDealMode('digital')}
-                className={`p-4 rounded-xl border text-left transition cursor-pointer ${
-                  dealMode === 'digital'
-                    ? 'bg-emerald-500/12 border-emerald-500/50 text-white'
-                    : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                <div className="font-semibold text-sm flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-sky-400" /> Fully Digital Deck
-                </div>
-                <p className="text-xs text-slate-400 mt-1">
-                  App shuffles and deals everything for rapid algorithmic drilling.
+                  Use your own deck! Deal only your 2 cards and the board — AI holds secret virtual cards.
                 </p>
               </button>
             </div>
+
+            {dealMode === 'physical' && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4 space-y-2 text-xs">
+                <div className="font-semibold text-emerald-300">How Physical Deck Mode works (3 easy steps):</div>
+                <ol className="list-decimal list-inside space-y-1 text-slate-300 leading-relaxed">
+                  <li>
+                    <strong className="text-white">Deal 2 cards to yourself</strong> and type them (e.g. <code className="font-mono text-emerald-300">As Kh</code>) or click the grid.
+                  </li>
+                  <li>
+                    <strong className="text-white">Do NOT deal cards to the AI.</strong> Opponents automatically hold hidden virtual hands from the remaining 50 cards.
+                  </li>
+                  <li>
+                    Deal the real <strong className="text-white">Flop (3), Turn (1), and River (1)</strong> onto your desk and enter them as each street arrives. If you happen to flip a card an AI was holding, the app silently swaps it to an unused card of the same rank so there’s never a duplicate or leak.
+                  </li>
+                </ol>
+              </div>
+            )}
           </div>
 
           {/* Table Size */}
@@ -342,6 +361,15 @@ export function PokerTrainer({ health, profile, onProfileChange }: PokerTrainerP
         </div>
 
         <div className="flex items-center gap-2">
+          {state.dealMode === 'physical' && (
+            <button
+              type="button"
+              onClick={() => setShowPhysicalGuide(!showPhysicalGuide)}
+              className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 cursor-pointer"
+            >
+              <HelpCircle className="w-3.5 h-3.5" /> How to Deal
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setFourColor(!fourColor)}
@@ -366,6 +394,13 @@ export function PokerTrainer({ health, profile, onProfileChange }: PokerTrainerP
           </button>
         </div>
       </div>
+
+      {state.dealMode === 'physical' && showPhysicalGuide && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-4 py-3 text-xs text-slate-200 space-y-1">
+          <div className="font-semibold text-emerald-300">Physical Deck Tabletop Guide:</div>
+          <div>1. Deal <strong>only 2 cards to yourself</strong> and enter them. 2. <strong>Never deal cards to the AI</strong> — it holds hidden virtual cards. 3. Deal Flop (3), Turn (1), and River (1) on your desk as each street arrives (collisions swap silently).</div>
+        </div>
+      )}
 
       {state.lastFallbackReason && (
         <div className="flex items-center gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3.5 py-2">
