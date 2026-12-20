@@ -14,7 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { DebriefReport, LiveChessRoomPublic } from '../../../../shared/types';
-import { api } from '../../api';
+import { api, setStoredDisplayName } from '../../api';
 import { ChessBoard } from '../chess/ChessBoard';
 import { playNotifyChime } from '../../utils/sound';
 import { subscribeRoomUpdates } from '../../utils/realtime';
@@ -276,6 +276,55 @@ export function LiveChessMatch({
           )}
         </div>
       </div>
+
+      {/* Spectator Resume Control Banner */}
+      {room.yourColor === 'spectator' && !room.hasPasscode && (
+        (() => {
+          const seatedNames = [room.whitePlayer?.displayName, room.blackPlayer?.displayName].filter(
+            (n): n is string => Boolean(n)
+          );
+          if (seatedNames.length === 0) return null;
+          return (
+            <div className="rounded-2xl border-2 border-amber-400/45 bg-amber-500/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm font-semibold text-amber-100">
+                Switched devices? Tap your name to resume playing here:
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {seatedNames.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setError(null);
+                      try {
+                        const next = await api.joinLiveChessRoom(room.roomId, {
+                          playerId,
+                          displayName: name,
+                        });
+                        setStoredDisplayName(name);
+                        prevVersionRef.current = next.version;
+                        prevTurnRef.current = next.turn;
+                        prevStatusRef.current = next.status;
+                        setRoom(next);
+                        setFlipped(next.yourColor === 'b');
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Could not resume seat.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm cursor-pointer"
+                  >
+                    Resume as {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()
+      )}
 
       {/* Prominent Invite Card while Waiting */}
       {room.status === 'waiting' && (

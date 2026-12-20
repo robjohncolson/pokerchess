@@ -289,6 +289,8 @@ export const api = {
       hasPasscode: boolean;
       status: string;
       isNamedTable?: boolean;
+      seatedPlayers?: string[];
+      isFull?: boolean;
     }>(`/api/live/rooms/${encodeURIComponent(roomId)}/meta`),
 
   quickMatchLive: (opts: {

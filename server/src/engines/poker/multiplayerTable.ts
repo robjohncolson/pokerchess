@@ -177,8 +177,26 @@ export function joinLivePokerSeat(
     room.updatedAt = Date.now();
     return;
   }
+  const norm = displayName.trim().toLowerCase();
+  const existingByName = norm
+    ? room.seats.find((s) => s.displayName.trim().toLowerCase() === norm)
+    : undefined;
+  if (existingByName) {
+    const oldId = existingByName.playerId;
+    existingByName.playerId = playerId;
+    existingByName.displayName = displayName;
+    if (room.hostId === oldId) {
+      room.hostId = playerId;
+      room.hostName = displayName;
+    }
+    room.version++;
+    room.updatedAt = Date.now();
+    return;
+  }
   if (room.seats.length >= room.maxPlayers) {
-    throw new Error('This poker table is full.');
+    throw new Error(
+      'This poker table is full. Enter a seated player’s name to take over their seat on this device.'
+    );
   }
   const midHand = room.phase !== 'waiting' && room.phase !== 'showdown';
   room.seats.push({

@@ -9,7 +9,7 @@ import {
   Send,
 } from 'lucide-react';
 import type { LivePokerRoomPublic, PokerActionType } from '../../../../shared/types';
-import { api } from '../../api';
+import { api, setStoredDisplayName } from '../../api';
 import { PlayingCard } from '../poker/PlayingCard';
 import { PokerRulesPanel } from '../poker/PokerRulesPanel';
 import { playNotifyChime } from '../../utils/sound';
@@ -251,6 +251,44 @@ export function LivePokerMatch({
       {error && (
         <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3.5 py-2">
           {error}
+        </div>
+      )}
+
+      {/* Spectator Resume Control Banner */}
+      {room.yourSeatIndex === null && !room.hasPasscode && room.seats.length > 0 && (
+        <div className="rounded-2xl border-2 border-emerald-400/45 bg-emerald-500/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm font-semibold text-emerald-100">
+            Switched devices? Tap your name to resume playing here:
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {room.seats.map((s) => (
+              <button
+                key={s.seatIndex}
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError(null);
+                  try {
+                    const next = await api.joinLivePokerRoom(room.roomId, {
+                      playerId,
+                      displayName: s.displayName,
+                    });
+                    setStoredDisplayName(s.displayName);
+                    prevActionSeatRef.current = next.actionSeat;
+                    setRoom(next);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Could not resume seat.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-sm cursor-pointer"
+              >
+                Resume as {s.displayName}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

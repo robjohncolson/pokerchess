@@ -243,4 +243,124 @@ describe('live multiplayer poker & chess matchmaking', () => {
       await srv.close();
     }
   });
+
+  it('allows multi-device seat resume by matching player name in full Chess, FAMILY-CHESS, and mid-hand Poker', async () => {
+    const srv = await startTestServer();
+    try {
+      const post = async (url: string, body: unknown) => {
+        const res = await fetch(`${srv.baseUrl}${url}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        return { status: res.status, data: await res.json() };
+      };
+      const get = async (url: string) => {
+        const res = await fetch(`${srv.baseUrl}${url}`);
+        return { status: res.status, data: await res.json() };
+      };
+
+      // Full 2-player Chess room: Robert (White) vs Dad (Black)
+      const created = await post('/api/live/chess/rooms', {
+        playerId: 'rob-laptop',
+        displayName: 'Robert',
+        hostColor: 'w',
+      });
+      const roomId = created.data.roomId;
+      await post(`/api/live/chess/rooms/${roomId}/join`, {
+        playerId: 'dad-ipad',
+        displayName: 'Dad',
+      });
+
+      const meta = await get(`/api/live/rooms/${roomId}/meta`);
+      expect(meta.status).toBe(200);
+      expect(meta.data.isFull).toBe(true);
+      expect(meta.data.seatedPlayers).toEqual(['Robert', 'Dad']);
+
+      // Unrelated name still gets 409
+      const stranger = await post(`/api/live/chess/rooms/${roomId}/join`, {
+        playerId: 'stranger-id',
+        displayName: 'Stranger',
+      });
+      expect(stranger.status).toBe(409);
+
+      // Robert opens on his phone with case-insensitive name match -> takes over White seat & host
+      const resume = await post(`/api/live/chess/rooms/${roomId}/join`, {
+        playerId: 'rob-phone',
+        displayName: 'robert',
+      });
+      expect(resume.status).toBe(200);
+      expect(resume.data.yourColor).toBe('w');
+      expect(resume.data.hostId).toBe('rob-phone');
+
+      // Robert's phone can immediately play e2 -> e4
+      const move = await post(`/api/live/chess/rooms/${roomId}/move`, {
+        playerId: 'rob-phone',
+        from: 'e2',
+        to: 'e4',
+      });
+      expect(move.status).toBe(200);
+      expect(move.data.moveHistory).toHaveLength(1);
+
+      // Same works on permanent FAMILY-CHESS board
+      await post('/api/live/named-room', {
+        slug: 'FAMILY-CHESS',
+        gameType: 'chess',
+        playerId: 'rob-laptop',
+        displayName: 'Robert',
+      });
+      await post('/api/live/named-room', {
+        slug: 'FAMILY-CHESS',
+        gameType: 'chess',
+        playerId: 'dad-ipad',
+        displayName: 'Dad',
+      });
+      const fResume = await post('/api/live/named-room', {
+        slug: 'FAMILY-CHESS',
+        gameType: 'chess',
+        playerId: 'dad-phone',
+        displayName: '  dad ',
+      });
+      expect(fResume.status).toBe(200);
+      expect(fResume.data.room.yourColor).not.toBe('spectator');
+      expect(
+        fResume.data.room.whitePlayer?.playerId === 'dad-phone' ||
+          fResume.data.room.blackPlayer?.playerId === 'dad-phone'
+      ).toBe(true);
+    } finally {
+      await srv.close();
+    }
+
+    // Full 2-player Poker table mid-hand
+    const pRoom = createLivePokerRoomState({
+      roomId: 'PKRES',
+      hostId: 'rob-laptop',
+      hostName: 'Robert',
+      maxPlayers: 2,
+      smallBlind: 10,
+      bigBlind: 20,
+      startingStack: 500,
+    });
+    joinLivePokerSeat(pRoom, 'dad-ipad', 'Dad');
+    startLivePokerHand(pRoom);
+
+    const originalCards = [...pRoom.seats[0].holeCards];
+    const originalStack = pRoom.seats[0].stack;
+
+    // Unrelated player is rejected when table is full
+    expect(() => joinLivePokerSeat(pRoom, 'stranger-id', 'Stranger')).toThrow(/full/i);
+
+    // Robert joins from his phone by name -> keeps seat, host, stack, and exact private hole cards
+    joinLivePokerSeat(pRoom, 'rob-phone', 'robert');
+    expect(pRoom.seats).toHaveLength(2);
+    expect(pRoom.hostId).toBe('rob-phone');
+    expect(pRoom.seats[0].playerId).toBe('rob-phone');
+    expect(pRoom.seats[0].stack).toBe(originalStack);
+    expect(pRoom.seats[0].holeCards).toEqual(originalCards);
+
+    const phoneView = toPublicLivePokerRoom(pRoom, 'rob-phone');
+    expect(phoneView.yourSeatIndex).toBe(0);
+    expect(phoneView.seats[0].holeCards).toHaveLength(2);
+    expect(phoneView.seats[1].holeCards).toBeNull();
+  });
 });

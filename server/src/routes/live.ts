@@ -97,6 +97,30 @@ function cleanName(raw: unknown, fallback = 'Player'): string {
   return s || fallback;
 }
 
+function samePlayerName(a?: string | null, b?: string | null): boolean {
+  return Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+}
+
+function rebindChessSeat(
+  room: StoredLiveChessRoom,
+  seat: 'w' | 'b',
+  newPlayerId: string,
+  newDisplayName: string
+): void {
+  const target = seat === 'w' ? room.whitePlayer : room.blackPlayer;
+  if (!target) return;
+  const oldId = target.playerId;
+  target.playerId = newPlayerId;
+  target.displayName = newDisplayName;
+  if (room.hostId === oldId) {
+    room.hostId = newPlayerId;
+    room.hostName = newDisplayName;
+  }
+  room.rematchVotes = room.rematchVotes.map((id) => (id === oldId ? newPlayerId : id));
+  room.version++;
+  room.updatedAt = Date.now();
+}
+
 function pruneLobby(lobby: StoredLobby): StoredLobby {
   const now = Date.now();
   const players: Record<string, LobbyPresence> = {};
@@ -357,6 +381,9 @@ liveRouter.get('/rooms/:roomId/meta', async (req, res) => {
   const code = req.params.roomId.toUpperCase();
   const chessRoom = await getDoc<StoredLiveChessRoom>(chessRoomKey(code));
   if (chessRoom) {
+    const seatedPlayers = [chessRoom.whitePlayer?.displayName, chessRoom.blackPlayer?.displayName].filter(
+      (n): n is string => Boolean(n)
+    );
     return res.json({
       roomId: chessRoom.roomId,
       gameType: 'chess',
@@ -364,6 +391,8 @@ liveRouter.get('/rooms/:roomId/meta', async (req, res) => {
       hasPasscode: Boolean(chessRoom.passcode),
       status: chessRoom.status,
       isNamedTable: Boolean(isFamilyNamedTable(code)),
+      seatedPlayers,
+      isFull: Boolean(chessRoom.whitePlayer && chessRoom.blackPlayer),
     });
   }
   const pokerRoom = await getDoc<LivePokerRoomState>(pokerRoomKey(code));
@@ -375,6 +404,8 @@ liveRouter.get('/rooms/:roomId/meta', async (req, res) => {
       hasPasscode: Boolean(pokerRoom.passcode),
       status: pokerRoom.status,
       isNamedTable: Boolean(isFamilyNamedTable(code)),
+      seatedPlayers: pokerRoom.seats.map((s) => s.displayName),
+      isFull: pokerRoom.seats.length >= pokerRoom.maxPlayers,
     });
   }
   const namedType = isFamilyNamedTable(code);
@@ -386,6 +417,8 @@ liveRouter.get('/rooms/:roomId/meta', async (req, res) => {
       hasPasscode: false,
       status: 'waiting',
       isNamedTable: true,
+      seatedPlayers: [],
+      isFull: false,
     });
   }
   return res.status(404).json({ error: `Room "${code}" not found.` });
@@ -566,8 +599,11 @@ liveRouter.post('/named-room', async (req, res) => {
       const alreadyIn =
         room &&
         (room.whitePlayer?.playerId === playerId || room.blackPlayer?.playerId === playerId);
+      const matchesWhite = samePlayerName(room?.whitePlayer?.displayName, displayName);
+      const matchesBlack = samePlayerName(room?.blackPlayer?.displayName, displayName);
+      const matchesSeated = alreadyIn || matchesWhite || matchesBlack;
 
-      if (!room || (isFinished && !alreadyIn)) {
+      if (!room || (isFinished && !matchesSeated)) {
         room = await createChessRoomInternal({
           roomId: slug,
           hostId: playerId,
@@ -583,26 +619,42 @@ liveRouter.post('/named-room', async (req, res) => {
       }
 
       if (!alreadyIn) {
-        if (!room.whitePlayer) room.whitePlayer = { playerId, displayName };
-        else if (!room.blackPlayer) room.blackPlayer = { playerId, displayName };
-        if (room.whitePlayer && room.blackPlayer && room.status === 'waiting') {
-          room.status = 'active';
+        let changed = false;
+        if (matchesWhite) {
+          rebindChessSeat(room, 'w', playerId, displayName);
+          changed = true;
+        } else if (matchesBlack) {
+          rebindChessSeat(room, 'b', playerId, displayName);
+          changed = true;
+        } else if (!room.whitePlayer) {
+          room.whitePlayer = { playerId, displayName };
+          room.version++;
+          room.updatedAt = Date.now();
+          changed = true;
+        } else if (!room.blackPlayer) {
+          room.blackPlayer = { playerId, displayName };
+          room.version++;
+          room.updatedAt = Date.now();
+          changed = true;
         }
-        room.version++;
-        room.updatedAt = Date.now();
-        await putDoc(chessRoomKey(slug), room);
-        await upsertLobbyRoom({
-          roomId: slug,
-          gameType: 'chess',
-          hostName: room.hostName,
-          hasPasscode: false,
-          playerCount: (room.whitePlayer ? 1 : 0) + (room.blackPlayer ? 1 : 0),
-          maxPlayers: 2,
-          status: room.status === 'waiting' ? 'waiting' : 'active',
-          createdAt: room.createdAt,
-          updatedAt: room.updatedAt,
-        });
-        broadcastRoomUpdate(slug);
+        if (changed) {
+          if (room.whitePlayer && room.blackPlayer && room.status === 'waiting') {
+            room.status = 'active';
+          }
+          await putDoc(chessRoomKey(slug), room);
+          await upsertLobbyRoom({
+            roomId: slug,
+            gameType: 'chess',
+            hostName: room.hostName,
+            hasPasscode: false,
+            playerCount: (room.whitePlayer ? 1 : 0) + (room.blackPlayer ? 1 : 0),
+            maxPlayers: 2,
+            status: room.status === 'waiting' ? 'waiting' : 'active',
+            createdAt: room.createdAt,
+            updatedAt: room.updatedAt,
+          });
+          broadcastRoomUpdate(slug);
+        }
       }
       return res.json({ gameType: 'chess', room: toPublicChessRoom(room, playerId) });
     }
@@ -820,18 +872,27 @@ liveRouter.post('/chess/rooms/:roomId/join', async (req, res) => {
     if (room.passcode && room.passcode !== passcode) {
       return res.status(403).json({ error: 'Incorrect room passcode.' });
     }
-    if (!room.whitePlayer) {
+    if (samePlayerName(room.whitePlayer?.displayName, displayName)) {
+      rebindChessSeat(room, 'w', playerId, displayName);
+    } else if (samePlayerName(room.blackPlayer?.displayName, displayName)) {
+      rebindChessSeat(room, 'b', playerId, displayName);
+    } else if (!room.whitePlayer) {
       room.whitePlayer = { playerId, displayName };
+      room.version++;
+      room.updatedAt = Date.now();
     } else if (!room.blackPlayer) {
       room.blackPlayer = { playerId, displayName };
+      room.version++;
+      room.updatedAt = Date.now();
     } else {
-      return res.status(409).json({ error: 'This chess room already has two players.' });
+      return res.status(409).json({
+        error:
+          'This chess room already has two players. Enter one of their names to take over their seat on this device.',
+      });
     }
     if (room.whitePlayer && room.blackPlayer && room.status === 'waiting') {
       room.status = 'active';
     }
-    room.version++;
-    room.updatedAt = Date.now();
     await putDoc(chessRoomKey(room.roomId), room);
 
     const count = (room.whitePlayer ? 1 : 0) + (room.blackPlayer ? 1 : 0);
@@ -846,6 +907,7 @@ liveRouter.post('/chess/rooms/:roomId/join', async (req, res) => {
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
     });
+    broadcastRoomUpdate(room.roomId);
   }
 
   res.json(toPublicChessRoom(room, playerId));
@@ -1004,6 +1066,7 @@ liveRouter.post('/chess/rooms/:roomId/rematch', async (req, res) => {
   room.version++;
   room.updatedAt = Date.now();
   await putDoc(chessRoomKey(room.roomId), room);
+  broadcastRoomUpdate(room.roomId);
   res.json(toPublicChessRoom(room, playerId));
 });
 
@@ -1127,6 +1190,7 @@ liveRouter.post('/poker/rooms/:roomId/join', async (req, res) => {
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
     });
+    broadcastRoomUpdate(room.roomId);
     res.json(toPublicLivePokerRoom(room, playerId));
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to join poker room.' });
@@ -1152,6 +1216,7 @@ liveRouter.post('/poker/rooms/:roomId/start', async (req, res) => {
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
     });
+    broadcastRoomUpdate(room.roomId);
     res.json(toPublicLivePokerRoom(room, playerId));
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Could not deal hand.' });
@@ -1221,5 +1286,6 @@ liveRouter.post('/poker/rooms/:roomId/leave', async (req, res) => {
     createdAt: room.createdAt,
     updatedAt: room.updatedAt,
   });
+  broadcastRoomUpdate(room.roomId);
   res.json(toPublicLivePokerRoom(room, playerId));
 });

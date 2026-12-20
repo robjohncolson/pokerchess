@@ -59,6 +59,8 @@ interface InviteMeta {
   hasPasscode: boolean;
   status: string;
   isNamedTable?: boolean;
+  seatedPlayers?: string[];
+  isFull?: boolean;
 }
 
 export function LiveLobby({
@@ -285,9 +287,10 @@ export function LiveLobby({
     roomId: string,
     gameType: 'chess' | 'poker',
     passcode: string,
-    isNamedTable?: boolean
+    isNamedTable?: boolean,
+    overrideName?: string
   ) => {
-    const cleanName = displayName.trim() || 'Friend';
+    const cleanName = (overrideName ?? displayName).trim() || 'Friend';
     saveName(cleanName);
     setBusy(true);
     setError(null);
@@ -345,15 +348,13 @@ export function LiveLobby({
   };
 
   const handleJoinListing = (r: OpenRoomListing) => {
-    if (r.hasPasscode || !displayName.trim()) {
-      setInviteMeta({
-        roomId: r.roomId,
-        gameType: r.gameType,
-        hostName: r.hostName,
-        hasPasscode: r.hasPasscode,
-        status: r.status,
-      });
-      setInvitePasscode('');
+    if (
+      r.status === 'active' ||
+      r.playerCount >= r.maxPlayers ||
+      r.hasPasscode ||
+      !displayName.trim()
+    ) {
+      handleLookupCode(r.roomId);
       return;
     }
     performJoin(r.roomId, r.gameType, '');
@@ -455,15 +456,56 @@ export function LiveLobby({
 
           <div className="space-y-1.5">
             <div className="text-sm font-semibold uppercase tracking-wider text-emerald-300">
-              You’re Invited!
+              {inviteMeta.isFull ? 'Resume Game' : 'You’re Invited!'}
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-white leading-snug">
               {inviteMeta.hostName} invited you to play {isChess ? 'Chess' : 'Poker'}
             </h1>
             <p className="text-sm text-slate-400">
-              Enter your name below and tap Join Game to start right away.
+              {inviteMeta.isFull
+                ? 'This game is already in progress. Tap your name below (or type your exact name) to resume playing on this device.'
+                : 'Enter your name below and tap Join Game to start right away.'}
             </p>
           </div>
+
+          {inviteMeta.seatedPlayers && inviteMeta.seatedPlayers.length > 0 && (
+            <div className="rounded-2xl border border-emerald-400/35 bg-emerald-500/10 p-4 space-y-2.5 text-left">
+              <div className="text-xs font-semibold uppercase tracking-wide text-emerald-200">
+                Already playing? Tap your name to resume on this device:
+              </div>
+              <div className="flex flex-col gap-2">
+                {inviteMeta.seatedPlayers.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      performJoin(
+                        inviteMeta.roomId,
+                        inviteMeta.gameType,
+                        invitePasscode,
+                        inviteMeta.isNamedTable,
+                        name
+                      )
+                    }
+                    className={`w-full py-3.5 px-4 rounded-xl font-bold text-base flex items-center justify-between transition cursor-pointer shadow ${
+                      isChess
+                        ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                        : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                    }`}
+                  >
+                    <span>Resume as {name}</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </button>
+                ))}
+              </div>
+              {inviteMeta.hasPasscode && !invitePasscode.trim() && (
+                <p className="text-[11px] text-amber-200">
+                  Enter the room passcode below before tapping your name.
+                </p>
+              )}
+            </div>
+          )}
 
           <form
             onSubmit={(e) => {
@@ -479,7 +521,9 @@ export function LiveLobby({
           >
             <div>
               <label className="block text-sm font-semibold text-slate-200 mb-1.5">
-                Your Name
+                {inviteMeta.seatedPlayers && inviteMeta.seatedPlayers.length > 0
+                  ? 'Or enter your name'
+                  : 'Your Name'}
               </label>
               <input
                 type="text"
@@ -517,7 +561,8 @@ export function LiveLobby({
               disabled={busy}
               className="w-full py-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-slate-950 font-bold text-lg flex items-center justify-center gap-2 transition cursor-pointer shadow-lg"
             >
-              {busy ? 'Joining…' : 'Join Game'} <ArrowRight className="w-5 h-5" />
+              {busy ? 'Joining…' : inviteMeta.isFull ? 'Resume Game' : 'Join Game'}{' '}
+              <ArrowRight className="w-5 h-5" />
             </button>
           </form>
 
