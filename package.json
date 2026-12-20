@@ -4,6 +4,9 @@
   "private": true,
   "description": "Physical-deck-first Poker companion & digital Chess trainer focused on interpersonal dynamics and DeepSeek hybrid opponents",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "dev:server": "tsx watch server/src/index.ts",
     "dev:client": "npm --prefix client run dev",
