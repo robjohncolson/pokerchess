@@ -24,7 +24,7 @@ import {
   type LivePokerRoomState,
 } from '../engines/poker/multiplayerTable.js';
 import { generateChessDebrief } from '../services/deepseek.js';
-import { getDoc, putDoc } from '../services/mpStore.js';
+import { deleteDoc, getDoc, putDoc } from '../services/mpStore.js';
 import {
   getNotifyConfig,
   maskNtfyTopic,
@@ -36,7 +36,8 @@ export const liveRouter = Router();
 
 const LOBBY_KEY = 'mp/lobby.json';
 const PRESENCE_TTL_MS = 75_000;
-const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+const WAITING_ROOM_TTL_MS = 30 * 60 * 1000;
+const ACTIVE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 
 interface StoredLobby {
   players: Record<string, LobbyPresence>;
@@ -102,11 +103,18 @@ function pruneLobby(lobby: StoredLobby): StoredLobby {
   }
   const rooms: Record<string, OpenRoomListing> = {};
   for (const [id, r] of Object.entries(lobby.rooms ?? {})) {
-    if (now - r.updatedAt < ROOM_TTL_MS) {
+    const ttl = r.status === 'waiting' ? WAITING_ROOM_TTL_MS : ACTIVE_ROOM_TTL_MS;
+    if (now - r.updatedAt < ttl) {
       rooms[id] = r;
     }
   }
   return { players, rooms };
+}
+
+async function removeLobbyRoom(roomId: string): Promise<void> {
+  const lobby = await loadLobby();
+  delete lobby.rooms[roomId.toUpperCase()];
+  await saveLobby(lobby);
 }
 
 async function loadLobby(): Promise<StoredLobby> {
@@ -489,6 +497,21 @@ liveRouter.post('/chess/rooms/:roomId/chat', async (req, res) => {
   res.json(toPublicChessRoom(room, playerId));
 });
 
+liveRouter.post('/chess/rooms/:roomId/cancel', async (req, res) => {
+  const code = req.params.roomId.toUpperCase();
+  const room = await getDoc<StoredLiveChessRoom>(chessRoomKey(code));
+  const playerId = String(req.body?.playerId ?? '').trim();
+
+  if (room && room.hostId !== playerId) {
+    return res.status(403).json({ error: 'Only the host can cancel this room.' });
+  }
+  if (room) {
+    await deleteDoc(chessRoomKey(code));
+  }
+  await removeLobbyRoom(code);
+  res.json({ ok: true, removed: code });
+});
+
 liveRouter.post('/chess/rooms/:roomId/resign', async (req, res) => {
   const room = await getDoc<StoredLiveChessRoom>(chessRoomKey(req.params.roomId));
   if (!room) return res.status(404).json({ error: 'Chess room not found.' });
@@ -743,6 +766,11 @@ liveRouter.post('/poker/rooms/:roomId/leave', async (req, res) => {
   const playerId = String(req.body?.playerId ?? '').trim();
 
   leaveLivePokerSeat(room, playerId);
+  if (room.seats.length === 0) {
+    await deleteDoc(pokerRoomKey(room.roomId));
+    await removeLobbyRoom(room.roomId);
+    return res.json({ ok: true, removed: room.roomId });
+  }
   await putDoc(pokerRoomKey(room.roomId), room);
   await upsertLobbyRoom({
     roomId: room.roomId,

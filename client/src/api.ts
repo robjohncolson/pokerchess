@@ -323,6 +323,15 @@ export const api = {
       body: JSON.stringify(opts),
     }),
 
+  cancelLiveChessRoom: (roomId: string, playerId: string) =>
+    request<{ ok: boolean; removed: string }>(
+      `/api/live/chess/rooms/${encodeURIComponent(roomId)}/cancel`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ playerId }),
+      }
+    ),
+
   resignLiveChess: (roomId: string, playerId: string) =>
     request<LiveChessRoomPublic>(`/api/live/chess/rooms/${encodeURIComponent(roomId)}/resign`, {
       method: 'POST',

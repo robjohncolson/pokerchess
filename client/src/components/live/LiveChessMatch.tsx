@@ -193,6 +193,17 @@ export function LiveChessMatch({
     statusBanner = `${opponentRef?.displayName ?? 'Opponent'} won (${room.status}).`;
   }
 
+  const handleExit = async () => {
+    if (room.status === 'waiting' && room.hostId === playerId) {
+      try {
+        await api.cancelLiveChessRoom(room.roomId, playerId);
+      } catch {
+        // ignore
+      }
+    }
+    onExit();
+  };
+
   return (
     <div className="space-y-4">
       {/* Header Bar */}
@@ -200,10 +211,10 @@ export function LiveChessMatch({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onExit}
+            onClick={handleExit}
             className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300 cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Lobby
+            <ArrowLeft className="w-3.5 h-3.5" /> {room.status === 'waiting' && room.hostId === playerId ? 'Cancel Room' : 'Lobby'}
           </button>
           <span className="font-mono text-sm font-bold px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300">
             Room {room.roomId}
