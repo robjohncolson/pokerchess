@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import {
+  getDeepSeekPokerDecision,
+  validateChessDecision,
+  validatePokerDecision,
+} from '../src/services/deepseek';
+
+describe('deepseek hybrid service validation & offline fallback', () => {
+  it('falls back gracefully when DEEPSEEK_API_KEY is absent', async () => {
+    const origKey = process.env.DEEPSEEK_API_KEY;
+    process.env.DEEPSEEK_API_KEY = '';
+    try {
+      const res = await getDeepSeekPokerDecision({
+        opponentName: 'Viktor',
+        archetype: 'bully',
+        tiltLevel: 20,
+        holeCards: ['As', 'Kd'],
+        board: [],
+        street: 'preflop',
+        pot: 30,
+        stack: 990,
+        positionLabel: 'BTN/SB',
+        legal: {
+          canFold: true,
+          canCheck: false,
+          canCall: true,
+          callAmount: 10,
+          canBet: false,
+          canRaise: true,
+          minRaiseTo: 40,
+          maxBetTo: 1000,
+          potOddsPct: 25,
+          spr: 33,
+        },
+        heroHud: {
+          handsPlayed: 0,
+          vpipPct: 0,
+          pfrPct: 0,
+          aggressionFactor: 0,
+          foldToBetPct: 0,
+          showdownWins: 0,
+        },
+        recentActions: [],
+        mathAnchor: {
+          handName: 'High Card',
+          equityPct: 65,
+          draws: [],
+          boardTexture: 'preflop',
+          baselineAction: 'raise',
+          baselineRaiseTo: 60,
+        },
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.fallbackReason).toContain('DEEPSEEK_API_KEY');
+      }
+    } finally {
+      process.env.DEEPSEEK_API_KEY = origKey;
+    }
+  });
+
+  it('clamps out-of-range DeepSeek poker raise sizes to strictly legal bounds', () => {
+    const legal = {
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      callAmount: 20,
+      canBet: false,
+      canRaise: true,
+      minRaiseTo: 60,
+      maxBetTo: 300,
+      potOddsPct: 20,
+      spr: 3,
+    };
+    const lowClamped = validatePokerDecision(
+      { action: 'raise', raiseTo: 10, tableTalk: 'Tiny raise' },
+      legal
+    );
+    expect(lowClamped?.action).toBe('raise');
+    expect(lowClamped?.raiseTo).toBe(60);
+
+    const highClamped = validatePokerDecision(
+      { action: 'raise', raiseTo: 9999 },
+      legal
+    );
+    expect(highClamped?.raiseTo).toBe(300);
+
+    const illegalCheck = validatePokerDecision({ action: 'check' }, legal);
+    expect(illegalCheck?.action).toBe('call');
+  });
+
+  it('rejects chess moves outside the top candidate list', () => {
+    const candidates = [
+      { san: 'e4', uci: 'e2e4', from: 'e2', to: 'e4', evalCp: 30, tags: ['bully_space'], summary: 'Takes center' },
+      { san: 'd4', uci: 'd2d4', from: 'd2', to: 'd4', evalCp: 28, tags: ['solid'], summary: 'Takes center' },
+    ];
+    expect(validateChessDecision({ san: 'Qh5' }, candidates)).toBeNull();
+    const ok = validateChessDecision({ san: 'e4', tableTalk: 'Center is mine.' }, candidates);
+    expect(ok?.candidate.san).toBe('e4');
+  });
+});
