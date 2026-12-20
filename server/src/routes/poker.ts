@@ -1,9 +1,9 @@
 import { Router, type Request, type Response } from 'express';
-import type { CardCode, DealMode, OpponentEngine, PokerActionType, PokerArchetypeId } from '../../../shared/types';
-import { parseCardInput } from '../engines/poker/deck';
-import { PokerTableSession, type PokerSessionSnapshot } from '../engines/poker/table';
-import { generatePokerDebrief } from '../services/deepseek';
-import { decryptState, encryptState } from '../services/stateCrypto';
+import type { CardCode, DealMode, OpponentEngine, PokerActionType, PokerArchetypeId } from '../../../shared/types.js';
+import { parseCardInput } from '../engines/poker/deck.js';
+import { PokerTableSession, type PokerSessionSnapshot } from '../engines/poker/table.js';
+import { generatePokerDebrief } from '../services/deepseek.js';
+import { decryptState, encryptState } from '../services/stateCrypto.js';
 
 export const pokerRouter = Router();
 

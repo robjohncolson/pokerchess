@@ -3,8 +3,8 @@ import type {
   ChessArchetypeId,
   ChessCandidateMove,
   ChessThreatHint,
-} from '../../../../shared/types';
-import { classifyMove, evaluateBoard, PIECE_VALUE } from './evaluator';
+} from '../../../../shared/types.js';
+import { classifyMove, evaluateBoard, PIECE_VALUE } from './evaluator.js';
 
 function scoreMoveForOrdering(move: Move): number {
   let score = 0;

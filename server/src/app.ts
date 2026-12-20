@@ -1,9 +1,9 @@
 import express from 'express';
 import cors from 'cors';
-import { healthRouter } from './routes/health';
-import { pokerRouter } from './routes/poker';
-import { chessRouter } from './routes/chess';
-import { profileRouter } from './routes/profile';
+import { healthRouter } from './routes/health.js';
+import { pokerRouter } from './routes/poker.js';
+import { chessRouter } from './routes/chess.js';
+import { profileRouter } from './routes/profile.js';
 
 export const app = express();
 

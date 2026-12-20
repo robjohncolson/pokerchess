@@ -1,6 +1,6 @@
-import type { CardCode } from '../../../../shared/types';
-import { remainingDeck, shuffleCards } from './deck';
-import { evaluateHand, preflopStrength } from './evaluator';
+import type { CardCode } from '../../../../shared/types.js';
+import { remainingDeck, shuffleCards } from './deck.js';
+import { evaluateHand, preflopStrength } from './evaluator.js';
 
 export function computePotOddsPct(toCall: number, pot: number): number {
   if (toCall <= 0) return 0;

@@ -5,9 +5,9 @@ import type {
   PokerActionType,
   PokerArchetypeId,
   PokerStreet,
-} from '../../../../shared/types';
-import { analyzeDrawsAndTexture, evaluateHand, preflopStrength } from './evaluator';
-import { estimateEquity } from './equity';
+} from '../../../../shared/types.js';
+import { analyzeDrawsAndTexture, evaluateHand, preflopStrength } from './evaluator.js';
+import { estimateEquity } from './equity.js';
 
 export interface PokerBotContext {
   archetype: PokerArchetypeId;

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { loadProfile, resetProfile } from '../services/profileStore';
+import { loadProfile, resetProfile } from '../services/profileStore.js';
 
 export const profileRouter = Router();
 

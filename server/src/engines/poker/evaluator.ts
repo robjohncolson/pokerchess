@@ -1,5 +1,5 @@
-import type { CardCode } from '../../../../shared/types';
-import { cardRankValue, cardSuit, RANK_VALUE } from './deck';
+import type { CardCode } from '../../../../shared/types.js';
+import { cardRankValue, cardSuit, RANK_VALUE } from './deck.js';
 
 export interface EvaluatedHand {
   category: number; // 0 High Card .. 8 Straight Flush

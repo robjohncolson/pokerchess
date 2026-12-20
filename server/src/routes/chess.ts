@@ -4,30 +4,30 @@ import { v4 as uuidv4 } from 'uuid';
 import {
   CHESS_ARCHETYPE_LIST,
   OPPONENT_NAMES_BY_CHESS_ARCHETYPE,
-} from '../../../shared/archetypes';
+} from '../../../shared/archetypes.js';
 import type {
   ChessArchetypeId,
   ChessGameState,
   ChessMoveRecord,
   OpponentEngine,
-} from '../../../shared/types';
+} from '../../../shared/types.js';
 import {
   chooseArchetypeMove,
   detectOpponentThreats,
   evaluatePositionCp,
-} from '../engines/chess/engine';
-import { computeMaterialAndCaptures } from '../engines/chess/evaluator';
+} from '../engines/chess/engine.js';
+import { computeMaterialAndCaptures } from '../engines/chess/evaluator.js';
 import {
   generateChessDebrief,
   getDeepSeekChessDecision,
-} from '../services/deepseek';
+} from '../services/deepseek.js';
 import {
   recordArchetypeGuess,
   recordChessGameResult,
   recordChessIntentHint,
   recordChessMoveStats,
-} from '../services/profileStore';
-import { decryptState, encryptState } from '../services/stateCrypto';
+} from '../services/profileStore.js';
+import { decryptState, encryptState } from '../services/stateCrypto.js';
 
 export const chessRouter = Router();
 

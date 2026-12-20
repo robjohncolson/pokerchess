@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { getConfig } from '../config';
-import { testDeepSeekConnection } from '../services/deepseek';
+import { getConfig } from '../config.js';
+import { testDeepSeekConnection } from '../services/deepseek.js';
 
 export const healthRouter = Router();
 

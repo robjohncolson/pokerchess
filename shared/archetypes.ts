@@ -1,4 +1,4 @@
-import type { ChessArchetypeId, PokerArchetypeId } from './types';
+import type { ChessArchetypeId, PokerArchetypeId } from './types.js';
 
 export interface ArchetypeMeta<T extends string> {
   id: T;

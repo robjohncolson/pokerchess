@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import {
   OPPONENT_NAMES_BY_POKER_ARCHETYPE,
   POKER_ARCHETYPE_LIST,
-} from '../../../../shared/archetypes';
+} from '../../../../shared/archetypes.js';
 import type {
   CardCode,
   DealMode,
@@ -18,18 +18,18 @@ import type {
   PokerTableState,
   PotBreakdown,
   ShowdownResult,
-} from '../../../../shared/types';
-import { decideAlgorithmicPokerAction } from './bot';
+} from '../../../../shared/types.js';
+import { decideAlgorithmicPokerAction } from './bot.js';
 import {
   remapCollidingCard,
   remainingDeck,
   shuffleCards,
   validateCardsForEntry,
-} from './deck';
-import { analyzeDrawsAndTexture, evaluateHand } from './evaluator';
-import { computePotOddsPct, computeSpr } from './equity';
-import { getDeepSeekPokerDecision, type DeepSeekPokerContext } from '../../services/deepseek';
-import { recordPokerHandStats, recordArchetypeGuess } from '../../services/profileStore';
+} from './deck.js';
+import { analyzeDrawsAndTexture, evaluateHand } from './evaluator.js';
+import { computePotOddsPct, computeSpr } from './equity.js';
+import { getDeepSeekPokerDecision, type DeepSeekPokerContext } from '../../services/deepseek.js';
+import { recordPokerHandStats, recordArchetypeGuess } from '../../services/profileStore.js';
 
 interface InternalHudCounters {
   handsPlayed: number;

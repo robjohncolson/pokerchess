@@ -1,4 +1,4 @@
-import { CHESS_ARCHETYPES, POKER_ARCHETYPES } from '../../../shared/archetypes';
+import { CHESS_ARCHETYPES, POKER_ARCHETYPES } from '../../../shared/archetypes.js';
 import type {
   CardCode,
   ChessArchetypeId,
@@ -11,8 +11,8 @@ import type {
   PokerArchetypeId,
   PokerStreet,
   ShowdownResult,
-} from '../../../shared/types';
-import { getConfig } from '../config';
+} from '../../../shared/types.js';
+import { getConfig } from '../config.js';
 
 function stripCodeFences(raw: string): string {
   const trimmed = raw.trim();
