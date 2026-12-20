@@ -11,6 +11,7 @@ import {
 import type { LivePokerRoomPublic, PokerActionType } from '../../../../shared/types';
 import { api } from '../../api';
 import { PlayingCard } from '../poker/PlayingCard';
+import { PokerRulesPanel } from '../poker/PokerRulesPanel';
 import { playNotifyChime } from '../../utils/sound';
 
 interface LivePokerMatchProps {
@@ -245,7 +246,7 @@ export function LivePokerMatch({
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-5 items-start">
         <div className="space-y-4">
           {/* Felt Table */}
           <div className="relative h-[430px] sm:h-[470px] w-full flex items-center justify-center">
@@ -470,46 +471,49 @@ export function LivePokerMatch({
           )}
         </div>
 
-        {/* Live Chat Sidebar */}
-        <aside className="rounded-2xl border border-slate-800 bg-[#121923] p-4 space-y-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            <MessageSquare className="w-4 h-4 text-emerald-400" />
-            Table Talk Chat
-          </div>
-          <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
-            {room.chat.length === 0 ? (
-              <p className="text-xs text-slate-500">Bluff, needle, or say good hand…</p>
-            ) : (
-              room.chat.map((m) => (
-                <div
-                  key={m.id}
-                  className={`text-xs rounded-lg px-2.5 py-1.5 border ${
-                    m.senderId === playerId
-                      ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-100'
-                      : 'bg-slate-900/70 border-slate-800 text-slate-200'
-                  }`}
-                >
-                  <span className="font-semibold">{m.senderName}:</span> {m.text}
-                </div>
-              ))
-            )}
-          </div>
-          <form onSubmit={handleChat} className="flex gap-2">
-            <input
-              type="text"
-              value={chatText}
-              onChange={(e) => setChatText(e.target.value)}
-              placeholder="Say something…"
-              className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:border-emerald-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
-          </form>
-        </aside>
+        {/* Always-Visible Rules + Live Chat Sidebar */}
+        <div className="space-y-4">
+          <PokerRulesPanel phase={room.phase} />
+          <aside className="rounded-2xl border border-slate-800 bg-[#121923] p-4 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <MessageSquare className="w-4 h-4 text-emerald-400" />
+              Table Talk Chat
+            </div>
+            <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+              {room.chat.length === 0 ? (
+                <p className="text-xs text-slate-500">Bluff, needle, or say good hand…</p>
+              ) : (
+                room.chat.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`text-xs rounded-lg px-2.5 py-1.5 border ${
+                      m.senderId === playerId
+                        ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-100'
+                        : 'bg-slate-900/70 border-slate-800 text-slate-200'
+                    }`}
+                  >
+                    <span className="font-semibold">{m.senderName}:</span> {m.text}
+                  </div>
+                ))
+              )}
+            </div>
+            <form onSubmit={handleChat} className="flex gap-2">
+              <input
+                type="text"
+                value={chatText}
+                onChange={(e) => setChatText(e.target.value)}
+                placeholder="Say something…"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white focus:border-emerald-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </form>
+          </aside>
+        </div>
       </div>
     </div>
   );

@@ -25,6 +25,7 @@ import { api } from '../../api';
 import { PhysicalCardPicker } from './PhysicalCardPicker';
 import { PokerTable } from './PokerTable';
 import { HandDebrief } from './HandDebrief';
+import { PokerRulesPanel } from './PokerRulesPanel';
 
 interface PokerTrainerProps {
   health: HealthStatus | null;
@@ -415,7 +416,7 @@ export function PokerTrainer({ health, profile, onProfileChange }: PokerTrainerP
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-5 items-start">
         <div className="space-y-4">
           <PokerTable
             state={state}
@@ -448,42 +449,48 @@ export function PokerTrainer({ health, profile, onProfileChange }: PokerTrainerP
           )}
         </div>
 
-        {/* Action Log Sidebar */}
-        <aside className="rounded-2xl border border-slate-800 bg-[#121923] p-4 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            <ScrollText className="w-4 h-4 text-emerald-400" />
-            Hand Action Log
-          </div>
-          {state.actionLog.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              {state.statusMessage ?? 'Actions and table talk will appear here.'}
-            </p>
-          ) : (
-            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-              {state.actionLog.map((entry, idx) => (
-                <div
-                  key={idx}
-                  className="text-xs rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-2 space-y-0.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-slate-200">{entry.actorName}</span>
-                    <span className="text-[10px] font-mono uppercase text-slate-500">{entry.street}</span>
-                  </div>
-                  <div className="flex items-center justify-between font-mono">
-                    <span className="text-emerald-300 capitalize">
-                      {entry.action.replace('_', ' ')}
-                      {entry.amount > 0 ? ` $${entry.amount}` : ''}
-                    </span>
-                    <span className="text-[10px] text-slate-500">pot ${entry.potAfter}</span>
-                  </div>
-                  {entry.tableTalk && (
-                    <div className="text-[11px] italic text-slate-400">“{entry.tableTalk}”</div>
-                  )}
-                </div>
-              ))}
+        {/* Always-Visible Rules + Action Log Sidebar */}
+        <div className="space-y-4">
+          <PokerRulesPanel
+            phase={state.phase}
+            currentHandName={state.heroEquityHint?.handName}
+          />
+          <aside className="rounded-2xl border border-slate-800 bg-[#121923] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <ScrollText className="w-4 h-4 text-emerald-400" />
+              Hand Action Log
             </div>
-          )}
-        </aside>
+            {state.actionLog.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                {state.statusMessage ?? 'Actions and table talk will appear here.'}
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+                {state.actionLog.map((entry, idx) => (
+                  <div
+                    key={idx}
+                    className="text-xs rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-2 space-y-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-slate-200">{entry.actorName}</span>
+                      <span className="text-[10px] font-mono uppercase text-slate-500">{entry.street}</span>
+                    </div>
+                    <div className="flex items-center justify-between font-mono">
+                      <span className="text-emerald-300 capitalize">
+                        {entry.action.replace('_', ' ')}
+                        {entry.amount > 0 ? ` $${entry.amount}` : ''}
+                      </span>
+                      <span className="text-[10px] text-slate-500">pot ${entry.potAfter}</span>
+                    </div>
+                    {entry.tableTalk && (
+                      <div className="text-[11px] italic text-slate-400">“{entry.tableTalk}”</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </aside>
+        </div>
       </div>
     </div>
   );
