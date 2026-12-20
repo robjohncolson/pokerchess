@@ -11,7 +11,7 @@
     "dev:server": "tsx watch server/src/index.ts",
     "dev:client": "npm --prefix client run dev",
     "dev": "concurrently -n server,client -c cyan,green \"npm run dev:server\" \"npm run dev:client\"",
-    "build": "npm run typecheck:server && npm --prefix client run build",
+    "build": "npm run typecheck:server && npm --prefix client install --include=dev && npm --prefix client run build",
     "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
     "typecheck:client": "npm --prefix client run typecheck",
     "typecheck": "npm run typecheck:server && npm run typecheck:client",
