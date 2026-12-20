@@ -14,9 +14,18 @@
   --border-subtle: rgba(148, 163, 184, 0.14);
 }
 
+html {
+  font-size: 16px;
+  transition: font-size 150ms ease;
+}
+
+html[data-large-text="true"] {
+  font-size: 19px;
+}
+
 html, body {
   background-color: var(--bg-canvas);
-  color: #e2e8f0;
+  color: #f1f5f9;
   font-family: var(--font-sans);
 }
 

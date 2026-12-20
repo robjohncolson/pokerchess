@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BrainCircuit, Crown, LayoutGrid, Radio, Spade, Sparkles } from 'lucide-react';
+import { BarChart3, Crown, Home, Radio, Spade } from 'lucide-react';
 import type { HealthStatus, LiveLobbyState, UserProfile } from '../../shared/types';
 import { api, getOrCreatePlayerId } from './api';
 import { Hub } from './components/Hub';
@@ -9,7 +9,9 @@ import { InterpersonalLab } from './components/lab/InterpersonalLab';
 import { LiveLobby } from './components/live/LiveLobby';
 import { playNotifyChime, showBrowserNotification } from './utils/sound';
 
-export type ActiveTab = 'hub' | 'live' | 'poker' | 'chess' | 'lab';
+export type ActiveTab = 'hub' | 'live' | 'chess' | 'poker' | 'lab';
+
+const LARGE_TEXT_KEY = 'pokerchess_large_text';
 
 export default function App() {
   const [tab, setTab] = useState<ActiveTab>('hub');
@@ -18,10 +20,26 @@ export default function App() {
   const [lobby, setLobby] = useState<LiveLobbyState | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [initialJoinCode, setInitialJoinCode] = useState<string | null>(null);
+  const [largeText, setLargeText] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(LARGE_TEXT_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const playerIdRef = useRef<string>(getOrCreatePlayerId());
   const seenOpenKeysRef = useRef<Set<string>>(new Set());
   const firstPollDoneRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.largeText = largeText ? 'true' : 'false';
+    try {
+      localStorage.setItem(LARGE_TEXT_KEY, largeText ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  }, [largeText]);
 
   const refreshMeta = async () => {
     try {
@@ -50,7 +68,7 @@ export default function App() {
     }
   }, []);
 
-  // Poll live lobby every 4s for presence & notifications
+  // Poll live lobby every 4.5s for presence & notifications
   useEffect(() => {
     const poll = async () => {
       if (document.visibilityState !== 'visible') return;
@@ -68,7 +86,7 @@ export default function App() {
             openKeys.add(k);
             if (firstPollDoneRef.current && !seenOpenKeysRef.current.has(k)) {
               newAlerts.push(
-                `${p.displayName} is open for ${p.status === 'open_chess' ? 'Chess' : 'Poker'}!`
+                `${p.displayName} is ready to play ${p.status === 'open_chess' ? 'Chess' : 'Poker'}!`
               );
             }
           }
@@ -78,14 +96,14 @@ export default function App() {
             const k = `r:${r.roomId}`;
             openKeys.add(k);
             if (firstPollDoneRef.current && !seenOpenKeysRef.current.has(k)) {
-              newAlerts.push(`${r.hostName} opened a live ${r.gameType} room (${r.roomId}).`);
+              newAlerts.push(`${r.hostName} opened a live ${r.gameType} game.`);
             }
           }
         }
 
         if (firstPollDoneRef.current && newAlerts.length > 0) {
           if (soundEnabled) playNotifyChime();
-          showBrowserNotification('PokerChess Live Player', newAlerts[0], () => setTab('live'));
+          showBrowserNotification('PokerChess — Friend Ready!', newAlerts[0], () => setTab('live'));
         }
 
         seenOpenKeysRef.current = openKeys;
@@ -101,6 +119,11 @@ export default function App() {
     return () => clearInterval(interval);
   }, [soundEnabled]);
 
+  const openJoinRoom = (roomId: string) => {
+    setInitialJoinCode(roomId.trim().toUpperCase());
+    setTab('live');
+  };
+
   const liveBadgeCount = lobby
     ? lobby.onlinePlayers.filter(
         (p) =>
@@ -112,44 +135,37 @@ export default function App() {
   const navItems: {
     id: ActiveTab;
     label: string;
-    icon: typeof LayoutGrid;
+    icon: typeof Home;
     accent: string;
     badge?: number;
   }[] = [
-    { id: 'hub', label: 'Hub', icon: LayoutGrid, accent: 'text-slate-100' },
-    { id: 'live', label: 'Live Match', icon: Radio, accent: 'text-rose-400', badge: liveBadgeCount },
-    { id: 'poker', label: 'Poker AI', icon: Spade, accent: 'text-emerald-400' },
-    { id: 'chess', label: 'Chess AI', icon: Crown, accent: 'text-amber-400' },
-    { id: 'lab', label: 'Lab', icon: BrainCircuit, accent: 'text-purple-400' },
+    { id: 'hub', label: 'Home', icon: Home, accent: 'text-white' },
+    { id: 'live', label: 'Play a Friend', icon: Radio, accent: 'text-emerald-400', badge: liveBadgeCount },
+    { id: 'chess', label: 'Chess', icon: Crown, accent: 'text-amber-400' },
+    { id: 'poker', label: 'Poker', icon: Spade, accent: 'text-emerald-400' },
+    { id: 'lab', label: 'Stats', icon: BarChart3, accent: 'text-purple-400' },
   ];
-
-  const algoUnlocked = profile?.progression.deepseekRecommendedUnlocked ?? false;
 
   return (
     <div className="min-h-screen bg-[#0b1017] text-slate-100 flex flex-col">
-      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#0d141d]/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#0d141d]/95 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             onClick={() => setTab('hub')}
-            className="flex items-center gap-2.5 text-left group cursor-pointer"
+            className="flex items-center gap-2.5 text-left group cursor-pointer shrink-0"
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500/25 via-slate-800 to-amber-500/25 border border-slate-700/80 flex items-center justify-center shadow-inner">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500/25 via-slate-800 to-amber-500/25 border border-slate-700/80 flex items-center justify-center">
               <div className="flex items-center -space-x-1">
-                <Spade className="w-4 h-4 text-emerald-400" />
                 <Crown className="w-4 h-4 text-amber-400" />
+                <Spade className="w-4 h-4 text-emerald-400" />
               </div>
             </div>
-            <div>
-              <div className="font-semibold tracking-tight text-slate-100 leading-none">
-                Poker<span className="text-amber-400">Chess</span>
-              </div>
-              <div className="text-[11px] text-slate-400 tracking-wide mt-0.5">
-                Interpersonal Trainer
-              </div>
+            <div className="font-bold tracking-tight text-lg text-white leading-none">
+              Poker<span className="text-amber-400">Chess</span>
             </div>
           </button>
 
-          <nav className="hidden md:flex items-center gap-1 bg-slate-900/70 p-1 rounded-xl border border-slate-800">
+          <nav className="hidden md:flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-800">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -157,16 +173,16 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold transition cursor-pointer ${
                     active
-                      ? 'bg-slate-800 text-white shadow-sm border border-slate-700/70'
-                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      ? 'bg-slate-800 text-white shadow-sm border border-slate-600/80'
+                      : 'text-slate-300 hover:text-white border border-transparent'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${active ? item.accent : ''}`} />
+                  <Icon className={`w-4 h-4 ${active ? item.accent : 'text-slate-400'}`} />
                   {item.label}
                   {item.badge && item.badge > 0 ? (
-                    <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500 text-slate-950 animate-pulse">
+                    <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-400 text-slate-950 animate-pulse leading-none">
                       {item.badge}
                     </span>
                   ) : null}
@@ -175,40 +191,23 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setTab('lab')}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border border-slate-700/70 bg-slate-900/70 hover:bg-slate-800/80 transition cursor-pointer"
-              title="View algorithmic training progress and DeepSeek status"
-            >
-              <Sparkles className={`w-3.5 h-3.5 ${algoUnlocked ? 'text-purple-400' : 'text-slate-400'}`} />
-              <span className="text-slate-300 font-mono">
-                {profile
-                  ? `${profile.progression.pokerHandsAlgorithm}/${profile.progression.pokerTargetHands}h · ${profile.progression.chessGamesAlgorithm}/${profile.progression.chessTargetGames}g`
-                  : '…'}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setTab('lab')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
-                health?.deepseekConfigured
-                  ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
-                  : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  health?.deepseekConfigured ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-                }`}
-              />
-              {health?.deepseekConfigured ? 'DeepSeek Ready' : 'Algorithm Mode'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setLargeText(!largeText)}
+            aria-pressed={largeText}
+            title="Toggle larger text for easier reading"
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 ${
+              largeText
+                ? 'bg-amber-400 text-slate-950 border-amber-300'
+                : 'bg-slate-900 text-slate-200 border-slate-700 hover:border-slate-500'
+            }`}
+          >
+            {largeText ? 'A+ On' : 'A+ Larger Text'}
+          </button>
         </div>
 
         {/* Mobile Nav */}
-        <div className="flex md:hidden border-t border-slate-800/70 overflow-x-auto px-2 py-1.5 gap-1">
+        <div className="flex md:hidden border-t border-slate-800/80 overflow-x-auto px-2 py-2 gap-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -216,14 +215,14 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition ${
-                  active ? 'bg-slate-800 text-white' : 'text-slate-400'
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                  active ? 'bg-slate-800 text-white border border-slate-700' : 'text-slate-300'
                 }`}
               >
                 <Icon className={`w-3.5 h-3.5 ${active ? item.accent : ''}`} />
                 {item.label}
                 {item.badge && item.badge > 0 ? (
-                  <span className="px-1.5 rounded-full text-[10px] font-bold bg-emerald-500 text-slate-950">
+                  <span className="px-1.5 rounded-full text-[10px] font-bold bg-emerald-400 text-slate-950">
                     {item.badge}
                   </span>
                 ) : null}
@@ -238,8 +237,9 @@ export default function App() {
           <Hub
             health={health}
             profile={profile}
-            liveCount={liveBadgeCount}
+            lobby={lobby}
             onNavigate={setTab}
+            onJoinRoom={openJoinRoom}
           />
         )}
         {tab === 'live' && (
@@ -257,14 +257,20 @@ export default function App() {
           <PokerTrainer
             health={health}
             profile={profile}
+            lobby={lobby}
             onProfileChange={refreshMeta}
+            onOpenLiveLobby={() => setTab('live')}
+            onJoinRoom={openJoinRoom}
           />
         )}
         {tab === 'chess' && (
           <ChessTrainer
             health={health}
             profile={profile}
+            lobby={lobby}
             onProfileChange={refreshMeta}
+            onOpenLiveLobby={() => setTab('live')}
+            onJoinRoom={openJoinRoom}
           />
         )}
         {tab === 'lab' && (

@@ -111,12 +111,12 @@ export function PokerTable({
           </div>
         )}
 
-        {/* Hole Cards */}
+        {/* Hole Cards — larger for Hero */}
         <div className="flex justify-center -space-x-2 mb-1">
           {p.holeCards && p.holeCards.length === 2 ? (
             <>
-              <PlayingCard card={p.holeCards[0]} size="sm" fourColor={fourColor} />
-              <PlayingCard card={p.holeCards[1]} size="sm" fourColor={fourColor} />
+              <PlayingCard card={p.holeCards[0]} size={p.isHero ? 'md' : 'sm'} fourColor={fourColor} />
+              <PlayingCard card={p.holeCards[1]} size={p.isHero ? 'md' : 'sm'} fourColor={fourColor} />
             </>
           ) : showBack ? (
             <>
@@ -348,38 +348,48 @@ export function PokerTable({
             </div>
           )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <button
               type="button"
               disabled={!legal.canFold || acting}
               onClick={() => onAction('fold')}
-              className="py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-35 border border-rose-500/35 text-rose-200 font-semibold text-sm transition cursor-pointer"
+              className="py-2.5 px-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-35 border border-rose-500/35 text-rose-100 transition cursor-pointer flex flex-col items-center"
             >
-              Fold
+              <span className="font-bold text-sm">Fold</span>
+              <span className="text-[11px] opacity-80">Give up hand</span>
             </button>
             <button
               type="button"
               disabled={(!legal.canCheck && !legal.canCall) || acting}
               onClick={() => onAction(legal.canCheck ? 'check' : 'call')}
-              className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-35 border border-slate-600 text-white font-semibold text-sm transition cursor-pointer"
+              className="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-35 border border-slate-500 text-white transition cursor-pointer flex flex-col items-center"
             >
-              {legal.canCheck ? 'Check' : `Call $${legal.callAmount}`}
+              <span className="font-bold text-sm">
+                {legal.canCheck ? 'Check' : `Call $${legal.callAmount}`}
+              </span>
+              <span className="text-[11px] text-slate-300">
+                {legal.canCheck ? 'Stay in free' : 'Match bet'}
+              </span>
             </button>
             <button
               type="button"
               disabled={(!legal.canBet && !legal.canRaise) || acting}
               onClick={() => onAction(legal.canBet ? 'bet' : 'raise', betAmount)}
-              className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-35 text-slate-950 font-semibold text-sm transition cursor-pointer"
+              className="py-2.5 px-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-35 text-slate-950 transition cursor-pointer flex flex-col items-center"
             >
-              {legal.canBet ? `Bet $${betAmount}` : `Raise to $${betAmount}`}
+              <span className="font-bold text-sm">
+                {legal.canBet ? `Bet $${betAmount}` : `Raise $${betAmount}`}
+              </span>
+              <span className="text-[11px] opacity-80">Add chips</span>
             </button>
             <button
               type="button"
               disabled={(!legal.canBet && !legal.canRaise) || acting}
               onClick={() => onAction('all_in', legal.maxBetTo)}
-              className="py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-35 border border-amber-500/40 text-amber-200 font-semibold text-sm transition cursor-pointer"
+              className="py-2.5 px-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-35 border border-amber-400/50 text-amber-100 transition cursor-pointer flex flex-col items-center"
             >
-              All-In (${legal.maxBetTo})
+              <span className="font-bold text-sm">All-In</span>
+              <span className="text-[11px] opacity-85">All ${legal.maxBetTo}</span>
             </button>
           </div>
         </div>

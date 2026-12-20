@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Crown,
   Eye,
@@ -9,9 +12,12 @@ import {
   Flame,
   FlipVertical2,
   MessageSquare,
+  Radio,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   Sparkles,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { CHESS_ARCHETYPES, CHESS_ARCHETYPE_LIST } from '../../../../shared/archetypes';
@@ -21,6 +27,7 @@ import type {
   ChessThreatHint,
   DebriefReport,
   HealthStatus,
+  LiveLobbyState,
   OpponentEngine,
   UserProfile,
 } from '../../../../shared/types';
@@ -30,7 +37,10 @@ import { ChessBoard } from './ChessBoard';
 interface ChessTrainerProps {
   health: HealthStatus | null;
   profile: UserProfile | null;
+  lobby?: LiveLobbyState | null;
   onProfileChange: () => void;
+  onOpenLiveLobby?: () => void;
+  onJoinRoom?: (roomId: string) => void;
 }
 
 const CAPTURED_SYMBOL: Record<string, string> = {
@@ -41,11 +51,22 @@ const CAPTURED_SYMBOL: Record<string, string> = {
   p: '♟',
 };
 
-export function ChessTrainer({ health, profile, onProfileChange }: ChessTrainerProps) {
+export function ChessTrainer({
+  health,
+  profile,
+  lobby,
+  onProfileChange,
+  onOpenLiveLobby,
+  onJoinRoom,
+}: ChessTrainerProps) {
   const [game, setGame] = useState<ChessGameState | null>(null);
   const [heroColor, setHeroColor] = useState<'w' | 'b'>('w');
   const [archetype, setArchetype] = useState<ChessArchetypeId>('attacker');
-  const [engine, setEngine] = useState<OpponentEngine>('algorithm');
+  const [engine, setEngine] = useState<OpponentEngine>(() =>
+    health?.deepseekConfigured ? 'deepseek' : 'algorithm'
+  );
+  const [engineManuallySet, setEngineManuallySet] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(false);
   const [mysteryMode, setMysteryMode] = useState<boolean>(false);
   const [flipped, setFlipped] = useState<boolean>(false);
   const [busy, setBusy] = useState<boolean>(false);
@@ -56,6 +77,14 @@ export function ChessTrainer({ health, profile, onProfileChange }: ChessTrainerP
 
   const deepseekReady = health?.deepseekConfigured ?? false;
   const recommendedUnlocked = profile?.progression.deepseekRecommendedUnlocked ?? false;
+  const waitingChessRoom =
+    lobby?.openRooms.find((r) => r.gameType === 'chess' && r.status === 'waiting') ?? null;
+
+  useEffect(() => {
+    if (!engineManuallySet && health) {
+      setEngine(health.deepseekConfigured ? 'deepseek' : 'algorithm');
+    }
+  }, [health?.deepseekConfigured, engineManuallySet]);
 
   const startGame = async () => {
     setBusy(true);
@@ -124,150 +153,206 @@ export function ChessTrainer({ health, profile, onProfileChange }: ChessTrainerP
 
   if (!game) {
     return (
-      <div className="max-w-3xl mx-auto space-y-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2.5">
-            <Crown className="w-6 h-6 text-amber-400" />
-            Chess Interpersonal Trainer
-          </h1>
-          <p className="text-sm text-slate-400">
-            Play against distinct human-like chess personalities — read their threats, avoid their traps, and exploit emotional tilt.
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-800 bg-[#121923] p-6 space-y-6">
-          {/* Side Selection */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Your Side
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setHeroColor('w')}
-                className={`p-3.5 rounded-xl border font-medium text-sm transition cursor-pointer ${
-                  heroColor === 'w'
-                    ? 'bg-slate-100 text-slate-950 border-white font-semibold'
-                    : 'bg-slate-900/50 border-slate-800 text-slate-300 hover:border-slate-700'
-                }`}
-              >
-                ♔ Play White (First Move)
-              </button>
-              <button
-                type="button"
-                onClick={() => setHeroColor('b')}
-                className={`p-3.5 rounded-xl border font-medium text-sm transition cursor-pointer ${
-                  heroColor === 'b'
-                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
-                    : 'bg-slate-900/50 border-slate-800 text-slate-300 hover:border-slate-700'
-                }`}
-              >
-                ♚ Play Black (Respond)
-              </button>
+      <div className="max-w-2xl mx-auto space-y-5">
+        {waitingChessRoom && onJoinRoom && (
+          <div className="rounded-2xl border-2 border-emerald-400/70 bg-emerald-950/50 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-white font-bold">
+              <Radio className="w-5 h-5 text-emerald-400" />
+              {waitingChessRoom.hostName} is waiting for a live Chess game!
             </div>
+            <button
+              type="button"
+              onClick={() => onJoinRoom(waitingChessRoom.roomId)}
+              className="px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-sm flex items-center gap-1.5 cursor-pointer"
+            >
+              Join Friend <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
+        )}
 
-          {/* Engine */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Opponent Brain
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setEngine('algorithm')}
-                className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                  engine === 'algorithm'
-                    ? 'bg-sky-500/12 border-sky-500/45 text-white'
-                    : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                <div className="font-semibold text-sm flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-sky-400" /> Algorithmic Archetypes
-                </div>
-                <p className="text-xs text-slate-400 mt-1">
-                  Fast local minimax engine tuned to 5 distinct psychological styles.
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setEngine('deepseek')}
-                className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                  engine === 'deepseek'
-                    ? 'bg-purple-500/15 border-purple-500/45 text-white'
-                    : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                <div className="font-semibold text-sm flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-purple-400" /> DeepSeek Live Hybrid
-                </div>
-                <p className="text-xs text-slate-400 mt-1">
-                  {deepseekReady
-                    ? recommendedUnlocked
-                      ? 'API ready & unlocked! DeepSeek picks from top-5 legal moves with table talk.'
-                      : 'API ready! (Recommended: finish 1 algo game first, or start directly.)'
-                    : 'Add DEEPSEEK_API_KEY in .env (falls back cleanly to algorithms).'}
-                </p>
-              </button>
-            </div>
+        <div className="rounded-3xl border border-slate-700 bg-[#121923] p-7 space-y-5 text-center shadow-xl">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center">
+            <Crown className="w-9 h-9 text-amber-300" />
           </div>
-
-          {/* Mystery Mode + Archetype */}
-          <div className="space-y-3">
-            <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={mysteryMode}
-                onChange={(e) => setMysteryMode(e.target.checked)}
-                className="w-4 h-4 rounded accent-purple-500"
-              />
-              <EyeOff className="w-4 h-4 text-purple-400" />
-              <span>
-                <strong>Mystery Mode</strong> — hide opponent style until you diagnose them
-              </span>
-            </label>
-
-            {!mysteryMode && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {CHESS_ARCHETYPE_LIST.map((id) => {
-                  const m = CHESS_ARCHETYPES[id];
-                  const active = archetype === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setArchetype(id)}
-                      className={`p-3 rounded-xl border text-left transition cursor-pointer ${
-                        active
-                          ? 'bg-slate-800 border-amber-400/65'
-                          : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full border ${m.badgeBg} ${m.badgeText}`}>
-                        {m.name}
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">{m.tagline}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+          <div className="space-y-1.5">
+            <h1 className="text-3xl font-bold text-white">Chess</h1>
+            <p className="text-base text-slate-300">
+              Start a game right away against{' '}
+              <strong className="text-amber-300">
+                {engine === 'deepseek' ? 'Smart AI (Online)' : 'Built-in Computer'}
+              </strong>
+              , or invite a friend to play live.
+            </p>
           </div>
 
           {error && (
-            <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3.5 py-2.5">
+            <div className="text-sm text-rose-200 bg-rose-500/15 border border-rose-500/40 rounded-xl px-4 py-2.5 text-left">
               {error}
             </div>
           )}
 
+          <div className="space-y-3 max-w-md mx-auto">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={startGame}
+              className="w-full py-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-bold text-lg flex items-center justify-center gap-2 transition cursor-pointer shadow-lg"
+            >
+              {busy ? 'Starting Game…' : 'Start Chess Game'} <ArrowRight className="w-5 h-5" />
+            </button>
+            {onOpenLiveLobby && (
+              <button
+                type="button"
+                onClick={onOpenLiveLobby}
+                className="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-semibold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-emerald-400" /> Invite a Friend Instead
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Collapsible Advanced / Customize Drawer */}
+        <div className="rounded-2xl border border-slate-800 bg-[#0f1620]">
           <button
             type="button"
-            disabled={busy}
-            onClick={startGame}
-            className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition cursor-pointer shadow-lg shadow-amber-950/40"
+            onClick={() => setShowCustomize(!showCustomize)}
+            className="w-full px-5 py-3.5 flex items-center justify-between text-sm font-medium text-slate-300 hover:text-white cursor-pointer"
           >
-            {busy ? 'Starting Game…' : 'Start Chess Match'}
+            <span className="flex items-center gap-2">
+              <Settings2 className="w-4 h-4 text-slate-400" />
+              Customize Opponent &amp; Options
+            </span>
+            {showCustomize ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
+
+          {showCustomize && (
+            <div className="px-5 pb-6 pt-4 border-t border-slate-800 space-y-5">
+              {/* Side Selection */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Your Side
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setHeroColor('w')}
+                    className={`p-3 rounded-xl border font-medium text-sm transition cursor-pointer ${
+                      heroColor === 'w'
+                        ? 'bg-slate-100 text-slate-950 border-white font-semibold'
+                        : 'bg-slate-900/50 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    ♔ White (First Move)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHeroColor('b')}
+                    className={`p-3 rounded-xl border font-medium text-sm transition cursor-pointer ${
+                      heroColor === 'b'
+                        ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 font-semibold'
+                        : 'bg-slate-900/50 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    ♚ Black (Respond)
+                  </button>
+                </div>
+              </div>
+
+              {/* Engine */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Opponent Brain
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEngineManuallySet(true);
+                      setEngine('deepseek');
+                    }}
+                    className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                      engine === 'deepseek'
+                        ? 'bg-purple-500/15 border-purple-500/45 text-white'
+                        : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="font-semibold text-sm flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-purple-400" /> Smart AI (DeepSeek)
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1">
+                      {deepseekReady
+                        ? recommendedUnlocked
+                          ? 'Preferred online opponent with table talk & strategy.'
+                          : 'Connected & ready! Falls back offline automatically.'
+                        : 'Needs API key (auto-falls back to offline computer).'}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEngineManuallySet(true);
+                      setEngine('algorithm');
+                    }}
+                    className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                      engine === 'algorithm'
+                        ? 'bg-sky-500/12 border-sky-500/45 text-white'
+                        : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="font-semibold text-sm flex items-center gap-2">
+                      <Cpu className="w-4 h-4 text-sky-400" /> Offline Computer
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Fast built-in engine (works with zero internet).
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Mystery Mode + Archetype */}
+              <div className="space-y-3">
+                <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mysteryMode}
+                    onChange={(e) => setMysteryMode(e.target.checked)}
+                    className="w-4 h-4 rounded accent-purple-500"
+                  />
+                  <EyeOff className="w-4 h-4 text-purple-400" />
+                  <span>
+                    <strong>Mystery Mode</strong> — hide opponent style until you diagnose them
+                  </span>
+                </label>
+
+                {!mysteryMode && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {CHESS_ARCHETYPE_LIST.map((id) => {
+                      const m = CHESS_ARCHETYPES[id];
+                      const active = archetype === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setArchetype(id)}
+                          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                            active
+                              ? 'bg-slate-800 border-amber-400/65'
+                              : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full border ${m.badgeBg} ${m.badgeText}`}>
+                            {m.name}
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">{m.tagline}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -357,6 +442,24 @@ export function ChessTrainer({ health, profile, onProfileChange }: ChessTrainerP
           {error}
         </div>
       )}
+
+      <div
+        className={`rounded-2xl px-5 py-3 text-base font-bold border-2 ${
+          game.status !== 'active'
+            ? 'bg-amber-500/20 border-amber-400 text-amber-100'
+            : isHeroTurn
+            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100'
+            : 'bg-slate-900/80 border-slate-700 text-slate-300'
+        }`}
+      >
+        {game.status !== 'active'
+          ? `Game Over — ${game.status.toUpperCase()} (${game.winner ?? 'draw'})`
+          : busy
+          ? `${game.opponentName} is thinking…`
+          : isHeroTurn
+          ? 'YOUR TURN — Tap a piece, then tap a green dot to move'
+          : `Waiting for ${game.opponentName}…`}
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,560px)_1fr] gap-6 items-start">
         {/* Board Column */}

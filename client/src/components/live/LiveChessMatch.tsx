@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Flag,
   FlipVertical2,
@@ -51,6 +53,8 @@ export function LiveChessMatch({
   const [copied, setCopied] = useState(false);
   const [debrief, setDebrief] = useState<DebriefReport | null>(null);
   const [loadingDebrief, setLoadingDebrief] = useState(false);
+  const [confirmResign, setConfirmResign] = useState(false);
+  const [showDebrief, setShowDebrief] = useState(false);
   const prevVersionRef = useRef<number>(initialRoom.version);
   const prevTurnRef = useRef<string>(initialRoom.turn);
   const prevStatusRef = useRef<string>(initialRoom.status);
@@ -124,6 +128,7 @@ export function LiveChessMatch({
 
   const handleResign = async () => {
     setBusy(true);
+    setConfirmResign(false);
     try {
       const next = await api.resignLiveChess(room.roomId, playerId);
       setRoom(next);
@@ -221,44 +226,88 @@ export function LiveChessMatch({
           >
             <FlipVertical2 className="w-3.5 h-3.5" /> Flip
           </button>
-          {room.status === 'active' && room.yourColor !== 'spectator' && (
+          {room.status === 'active' && room.yourColor !== 'spectator' && !confirmResign && (
             <button
               type="button"
-              onClick={handleResign}
+              onClick={() => setConfirmResign(true)}
               disabled={busy}
               className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 cursor-pointer"
             >
               <Flag className="w-3.5 h-3.5" /> Resign
             </button>
           )}
+          {confirmResign && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleResign}
+                disabled={busy}
+                className="text-xs px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold cursor-pointer"
+              >
+                Confirm Resign
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResign(false)}
+                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-800 text-slate-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Status Banner */}
+      {/* Prominent Invite Card while Waiting */}
+      {room.status === 'waiting' && (
+        <div className="rounded-2xl border-2 border-sky-400/50 bg-sky-950/35 p-5 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+          <div className="space-y-1">
+            <div className="text-lg font-bold text-white">Invite Your Friend</div>
+            <p className="text-sm text-sky-100/90">
+              Send this link by text or email. Once they tap it, your game starts automatically!
+            </p>
+            <div className="text-xs font-mono text-sky-200 break-all pt-0.5">{inviteUrl}</div>
+          </div>
+          <button
+            type="button"
+            onClick={copyInvite}
+            className="px-6 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-base flex items-center gap-2 cursor-pointer shrink-0 shadow-lg"
+          >
+            {copied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+            {copied ? 'Link Copied!' : 'Copy Invite Link'}
+          </button>
+        </div>
+      )}
+
+      {/* Huge Unmistakable Turn Banner */}
       <div
-        className={`rounded-xl px-4 py-2.5 text-sm font-medium border flex flex-wrap items-center justify-between gap-2 ${
+        className={`rounded-2xl px-5 py-3.5 text-base sm:text-lg font-bold border-2 flex flex-wrap items-center justify-between gap-3 shadow-md ${
           room.status === 'waiting'
-            ? 'bg-sky-500/10 border-sky-500/30 text-sky-200'
+            ? 'bg-slate-900/70 border-slate-700 text-slate-200'
             : isMyTurn
-            ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-200'
+            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100'
             : room.status !== 'active'
-            ? 'bg-amber-500/12 border-amber-500/40 text-amber-200'
-            : 'bg-slate-900/70 border-slate-800 text-slate-300'
+            ? 'bg-amber-500/20 border-amber-400 text-amber-100'
+            : 'bg-slate-900/80 border-slate-700 text-slate-300'
         }`}
       >
-        <div className="flex items-center gap-2">
-          <Users className="w-4 h-4 shrink-0" />
-          <span>{statusBanner}</span>
+        <div className="flex items-center gap-2.5">
+          <Users className="w-5 h-5 shrink-0" />
+          <span>
+            {isMyTurn
+              ? 'YOUR TURN — Tap a piece, then tap a green dot to move'
+              : statusBanner}
+          </span>
         </div>
         {room.status !== 'active' && room.status !== 'waiting' && room.yourColor !== 'spectator' && (
           <button
             type="button"
             onClick={handleRematch}
             disabled={busy || votedRematch}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs cursor-pointer"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-bold text-sm cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            {votedRematch ? 'Waiting for opponent…' : 'Rematch (Swap Colors)'}
+            <RotateCcw className="w-4 h-4" />
+            {votedRematch ? 'Waiting for opponent…' : 'Play Again (Swap Colors)'}
           </button>
         )}
       </div>
@@ -388,40 +437,49 @@ export function LiveChessMatch({
             )}
           </div>
 
-          {/* Debrief */}
-          <div className="rounded-2xl border border-slate-800 bg-[#121923] p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" /> Match Debrief
+          {/* Collapsible Debrief */}
+          <div className="rounded-2xl border border-slate-800 bg-[#121923]">
+            <button
+              type="button"
+              onClick={() => setShowDebrief(!showDebrief)}
+              className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-purple-300 cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" /> Game Coaching (Optional)
               </span>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  disabled={loadingDebrief}
-                  onClick={() => handleDebrief(false)}
-                  className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer"
-                >
-                  Quick
-                </button>
-                <button
-                  type="button"
-                  disabled={loadingDebrief || !deepseekConfigured}
-                  onClick={() => handleDebrief(true)}
-                  className="text-[11px] px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 disabled:opacity-40 border border-purple-500/40 text-purple-200 cursor-pointer"
-                >
-                  {loadingDebrief ? 'Analyzing…' : 'DeepSeek'}
-                </button>
+              {showDebrief ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+            {showDebrief && (
+              <div className="px-4 pb-4 space-y-2.5 border-t border-slate-800 pt-3">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={loadingDebrief}
+                    onClick={() => handleDebrief(false)}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer"
+                  >
+                    Quick Review
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loadingDebrief || !deepseekConfigured}
+                    onClick={() => handleDebrief(true)}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 disabled:opacity-40 border border-purple-500/40 text-purple-200 cursor-pointer"
+                  >
+                    {loadingDebrief ? 'Analyzing…' : 'Smart AI Review'}
+                  </button>
+                </div>
+                {debrief ? (
+                  <div className="text-xs space-y-1.5 text-slate-200">
+                    <p>{debrief.summary}</p>
+                    <p className="text-emerald-200">{debrief.exploitativeAdjustment}</p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400">
+                    Tap a button above to review how the match is going.
+                  </p>
+                )}
               </div>
-            </div>
-            {debrief ? (
-              <div className="text-xs space-y-1.5 text-slate-200">
-                <p>{debrief.summary}</p>
-                <p className="text-emerald-200">{debrief.exploitativeAdjustment}</p>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400">
-                Analyze this live match anytime with the quick or DeepSeek coach.
-              </p>
             )}
           </div>
         </div>

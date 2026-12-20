@@ -176,8 +176,8 @@ export function ChessBoard({
                 {/* Coordinates */}
                 {fIdx === 0 && (
                   <span
-                    className={`absolute top-0.5 left-1 text-[10px] font-bold leading-none ${
-                      isLight ? 'text-[#7c5c43]' : 'text-[#e8dcc5]'
+                    className={`absolute top-0.5 left-1 text-[11px] font-bold leading-none ${
+                      isLight ? 'text-[#6c4f38]' : 'text-[#efe4d0]'
                     }`}
                   >
                     {rank}
@@ -185,20 +185,20 @@ export function ChessBoard({
                 )}
                 {rIdx === 7 && (
                   <span
-                    className={`absolute bottom-0.5 right-1 text-[10px] font-bold leading-none ${
-                      isLight ? 'text-[#7c5c43]' : 'text-[#e8dcc5]'
+                    className={`absolute bottom-0.5 right-1 text-[11px] font-bold leading-none ${
+                      isLight ? 'text-[#6c4f38]' : 'text-[#efe4d0]'
                     }`}
                   >
                     {file}
                   </span>
                 )}
 
-                {/* Legal move indicator */}
+                {/* Legal move indicator — unmistakable for tap-to-move */}
                 {isTarget && !piece && (
-                  <span className="w-[28%] h-[28%] rounded-full bg-slate-900/35 pointer-events-none" />
+                  <span className="w-[34%] h-[34%] rounded-full bg-emerald-400/80 ring-2 ring-emerald-950/60 shadow pointer-events-none" />
                 )}
                 {isTarget && piece && (
-                  <span className="absolute inset-1 rounded-full border-[5px] border-slate-900/40 pointer-events-none" />
+                  <span className="absolute inset-1 rounded-full border-[5px] border-emerald-400/90 shadow pointer-events-none" />
                 )}
 
                 {/* Piece */}
