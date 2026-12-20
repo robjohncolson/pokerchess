@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { BarChart3, Crown, Home, Radio, Spade } from 'lucide-react';
-import type { HealthStatus, LiveLobbyState, UserProfile } from '../../shared/types';
-import { api, getOrCreatePlayerId } from './api';
+import type {
+  HealthStatus,
+  LiveChallenge,
+  LiveChessRoomPublic,
+  LiveLobbyState,
+  LivePokerRoomPublic,
+  UserProfile,
+} from '../../shared/types';
+import { api, getOrCreatePlayerId, getStoredDisplayName } from './api';
 import { Hub } from './components/Hub';
 import { PokerTrainer } from './components/poker/PokerTrainer';
 import { ChessTrainer } from './components/chess/ChessTrainer';
 import { InterpersonalLab } from './components/lab/InterpersonalLab';
 import { LiveLobby } from './components/live/LiveLobby';
 import { playNotifyChime, showBrowserNotification } from './utils/sound';
+import { subscribeLobbyUpdates } from './utils/realtime';
 
 export type ActiveTab = 'hub' | 'live' | 'chess' | 'poker' | 'lab';
 
@@ -20,6 +28,8 @@ export default function App() {
   const [lobby, setLobby] = useState<LiveLobbyState | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [initialJoinCode, setInitialJoinCode] = useState<string | null>(null);
+  const [preloadedChess, setPreloadedChess] = useState<LiveChessRoomPublic | null>(null);
+  const [preloadedPoker, setPreloadedPoker] = useState<LivePokerRoomPublic | null>(null);
   const [largeText, setLargeText] = useState<boolean>(() => {
     try {
       return localStorage.getItem(LARGE_TEXT_KEY) === 'true';
@@ -68,7 +78,7 @@ export default function App() {
     }
   }, []);
 
-  // Poll live lobby every 4.5s for presence & notifications
+  // Poll live lobby every 4.5s + instant WebSocket lobby push when available (Railway/local)
   useEffect(() => {
     const poll = async () => {
       if (document.visibilityState !== 'visible') return;
@@ -77,6 +87,17 @@ export default function App() {
         const openKeys = new Set<string>();
         const newAlerts: string[] = [];
 
+        for (const c of next.challenges ?? []) {
+          if (c.toPlayerId === playerIdRef.current) {
+            const k = `c:${c.id}`;
+            openKeys.add(k);
+            if (!seenOpenKeysRef.current.has(k)) {
+              newAlerts.push(
+                `${c.fromName} wants to play ${c.gameType === 'chess' ? 'Chess' : 'Poker'} with you!`
+              );
+            }
+          }
+        }
         for (const p of next.onlinePlayers) {
           if (
             p.playerId !== playerIdRef.current &&
@@ -101,7 +122,7 @@ export default function App() {
           }
         }
 
-        if (firstPollDoneRef.current && newAlerts.length > 0) {
+        if (newAlerts.length > 0 && (firstPollDoneRef.current || newAlerts[0].includes('wants to play'))) {
           if (soundEnabled) playNotifyChime();
           showBrowserNotification('PokerChess — Friend Ready!', newAlerts[0], () => setTab('live'));
         }
@@ -115,13 +136,68 @@ export default function App() {
     };
 
     poll();
+    const unsubscribe = subscribeLobbyUpdates(playerIdRef.current, () => {
+      poll();
+    });
     const interval = setInterval(poll, 4500);
-    return () => clearInterval(interval);
+    return () => {
+      unsubscribe();
+      clearInterval(interval);
+    };
   }, [soundEnabled]);
 
   const openJoinRoom = (roomId: string) => {
     setInitialJoinCode(roomId.trim().toUpperCase());
     setTab('live');
+  };
+
+  const handleQuickMatched = (
+    gameType: 'chess' | 'poker',
+    room: LiveChessRoomPublic | LivePokerRoomPublic
+  ) => {
+    if (gameType === 'chess') {
+      setPreloadedChess(room as LiveChessRoomPublic);
+      setPreloadedPoker(null);
+    } else {
+      setPreloadedPoker(room as LivePokerRoomPublic);
+      setPreloadedChess(null);
+    }
+    setTab('live');
+  };
+
+  const incomingChallenge: LiveChallenge | null =
+    (lobby?.challenges ?? []).find((c) => c.toPlayerId === playerIdRef.current) ?? null;
+
+  const handleAcceptChallenge = async (challenge: LiveChallenge) => {
+    try {
+      const name = getStoredDisplayName() || 'Friend';
+      if (challenge.gameType === 'chess') {
+        const room = await api.joinLiveChessRoom(challenge.roomId, {
+          playerId: playerIdRef.current,
+          displayName: name,
+        });
+        setPreloadedChess(room);
+        setPreloadedPoker(null);
+      } else {
+        const room = await api.joinLivePokerRoom(challenge.roomId, {
+          playerId: playerIdRef.current,
+          displayName: name,
+        });
+        setPreloadedPoker(room);
+        setPreloadedChess(null);
+      }
+      await api.dismissLiveChallenge(challenge.id).catch(() => {});
+      setTab('live');
+    } catch {
+      openJoinRoom(challenge.roomId);
+    }
+  };
+
+  const handleDismissChallenge = async (id: string) => {
+    await api.dismissLiveChallenge(id).catch(() => {});
+    setLobby((prev) =>
+      prev ? { ...prev, challenges: prev.challenges.filter((c) => c.id !== id) } : prev
+    );
   };
 
   const liveBadgeCount = lobby
@@ -232,6 +308,37 @@ export default function App() {
         </div>
       </header>
 
+      {/* Global Incoming Challenge Banner (visible on ANY tab!) */}
+      {incomingChallenge && (
+        <div className="bg-emerald-500 text-slate-950 border-b-2 border-emerald-300 shadow-xl z-50">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 font-bold text-base">
+              <Radio className="w-5 h-5 shrink-0 animate-pulse" />
+              <span>
+                {incomingChallenge.fromName} wants to play{' '}
+                {incomingChallenge.gameType === 'chess' ? 'Chess' : 'Poker'} with you right now!
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleAcceptChallenge(incomingChallenge)}
+                className="px-5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-bold text-sm cursor-pointer shadow"
+              >
+                Accept &amp; Play →
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDismissChallenge(incomingChallenge.id)}
+                className="px-3 py-2 rounded-xl bg-emerald-600/50 hover:bg-emerald-600 text-slate-950 font-semibold text-sm cursor-pointer"
+              >
+                Not Now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
         {tab === 'hub' && (
           <Hub
@@ -240,6 +347,7 @@ export default function App() {
             lobby={lobby}
             onNavigate={setTab}
             onJoinRoom={openJoinRoom}
+            onQuickMatched={handleQuickMatched}
           />
         )}
         {tab === 'live' && (
@@ -250,6 +358,12 @@ export default function App() {
             onToggleSound={() => setSoundEnabled(!soundEnabled)}
             initialJoinCode={initialJoinCode}
             onClearJoinCode={() => setInitialJoinCode(null)}
+            preloadedChess={preloadedChess}
+            preloadedPoker={preloadedPoker}
+            onClearPreloaded={() => {
+              setPreloadedChess(null);
+              setPreloadedPoker(null);
+            }}
             onLobbyChange={setLobby}
           />
         )}

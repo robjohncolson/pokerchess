@@ -166,4 +166,81 @@ describe('live multiplayer poker & chess matchmaking', () => {
       await srv.close();
     }
   });
+
+  it('pairs quick-match players, supports permanent FAMILY-CHESS link, and direct challenges', async () => {
+    const srv = await startTestServer();
+    try {
+      const post = async (url: string, body: unknown) => {
+        const res = await fetch(`${srv.baseUrl}${url}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        return { status: res.status, data: await res.json() };
+      };
+      const get = async (url: string) => {
+        const res = await fetch(`${srv.baseUrl}${url}`);
+        return { status: res.status, data: await res.json() };
+      };
+
+      // Quick Match: first player creates waiting room, second joins immediately
+      const q1 = await post('/api/live/quick-match', {
+        playerId: 'alice',
+        displayName: 'Alice',
+        gameType: 'chess',
+      });
+      expect(q1.status).toBe(201);
+      expect(q1.data.matched).toBe(false);
+
+      const q2 = await post('/api/live/quick-match', {
+        playerId: 'bob',
+        displayName: 'Bob',
+        gameType: 'chess',
+      });
+      expect(q2.status).toBe(200);
+      expect(q2.data.matched).toBe(true);
+      expect(q2.data.room.roomId).toBe(q1.data.room.roomId);
+      expect(q2.data.room.status).toBe('active');
+
+      // Permanent Family Table: both land on the exact same FAMILY-CHESS board
+      const fMeta = await get('/api/live/rooms/FAMILY-CHESS/meta');
+      expect(fMeta.status).toBe(200);
+      expect(fMeta.data.isNamedTable).toBe(true);
+
+      const f1 = await post('/api/live/named-room', {
+        slug: 'FAMILY-CHESS',
+        gameType: 'chess',
+        playerId: 'rob',
+        displayName: 'Robert',
+      });
+      expect(f1.status).toBe(201);
+      const f2 = await post('/api/live/named-room', {
+        slug: 'FAMILY-CHESS',
+        gameType: 'chess',
+        playerId: 'dad',
+        displayName: 'Dad',
+      });
+      expect(f2.status).toBe(200);
+      expect(f2.data.room.roomId).toBe('FAMILY-CHESS');
+      expect(f2.data.room.status).toBe('active');
+
+      // Direct Challenge appears in lobby and can be dismissed
+      const ch = await post('/api/live/challenge', {
+        fromPlayerId: 'rob',
+        fromName: 'Robert',
+        toPlayerId: 'dad',
+        gameType: 'chess',
+      });
+      expect(ch.status).toBe(201);
+
+      const lob1 = await get('/api/live/lobby');
+      expect(lob1.data.challenges.some((c: { id: string }) => c.id === ch.data.challenge.id)).toBe(true);
+
+      await post(`/api/live/challenge/${ch.data.challenge.id}/dismiss`, {});
+      const lob2 = await get('/api/live/lobby');
+      expect(lob2.data.challenges.some((c: { id: string }) => c.id === ch.data.challenge.id)).toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
 });

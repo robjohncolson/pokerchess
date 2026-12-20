@@ -283,9 +283,20 @@ export interface LiveChatMessage {
   createdAt: number;
 }
 
+export interface LiveChallenge {
+  id: string;
+  fromPlayerId: string;
+  fromName: string;
+  toPlayerId: string;
+  gameType: 'chess' | 'poker';
+  roomId: string;
+  createdAt: number;
+}
+
 export interface LiveLobbyState {
   onlinePlayers: LobbyPresence[];
   openRooms: OpenRoomListing[];
+  challenges: LiveChallenge[];
   notifyConfigured: boolean;
   ntfyTopicMasked?: string;
   hasWebhook?: boolean;

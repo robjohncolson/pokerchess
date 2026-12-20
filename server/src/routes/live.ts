@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { v4 as uuidv4 } from 'uuid';
 import type {
   ChessMoveRecord,
+  LiveChallenge,
   LiveChatMessage,
   LiveChessPlayerRef,
   LiveChessRoomPublic,
@@ -31,6 +32,7 @@ import {
   saveNotifyConfig,
   sendLiveAlert,
 } from '../services/notifier.js';
+import { broadcastLobbyUpdate, broadcastRoomUpdate } from '../services/realtime.js';
 
 export const liveRouter = Router();
 
@@ -38,10 +40,12 @@ const LOBBY_KEY = 'mp/lobby.json';
 const PRESENCE_TTL_MS = 75_000;
 const WAITING_ROOM_TTL_MS = 30 * 60 * 1000;
 const ACTIVE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+const CHALLENGE_TTL_MS = 3 * 60 * 1000;
 
 interface StoredLobby {
   players: Record<string, LobbyPresence>;
   rooms: Record<string, OpenRoomListing>;
+  challenges?: Record<string, LiveChallenge>;
 }
 
 interface StoredLiveChessRoom {
@@ -108,18 +112,82 @@ function pruneLobby(lobby: StoredLobby): StoredLobby {
       rooms[id] = r;
     }
   }
-  return { players, rooms };
+  const challenges: Record<string, LiveChallenge> = {};
+  for (const [id, c] of Object.entries(lobby.challenges ?? {})) {
+    if (now - c.createdAt < CHALLENGE_TTL_MS) {
+      challenges[id] = c;
+    }
+  }
+  return { players, rooms, challenges };
+}
+
+function sanitizeNamedSlug(raw: unknown): string {
+  const s = String(raw ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 24);
+  return s;
+}
+
+function isFamilyNamedTable(code: string): 'chess' | 'poker' | null {
+  if (code === 'FAMILY-CHESS') return 'chess';
+  if (code === 'FAMILY-POKER') return 'poker';
+  return null;
+}
+
+export async function cleanupDisconnectedPlayer(playerId: string): Promise<void> {
+  if (!playerId) return;
+  const lobby = await loadLobby();
+  let changed = false;
+
+  if (lobby.players[playerId]) {
+    delete lobby.players[playerId];
+    changed = true;
+  }
+
+  for (const [id, r] of Object.entries(lobby.rooms)) {
+    if (r.status === 'waiting' && r.playerCount <= 1) {
+      if (r.gameType === 'chess') {
+        const cr = await getDoc<StoredLiveChessRoom>(chessRoomKey(id));
+        if (cr && cr.hostId === playerId && cr.status === 'waiting') {
+          await deleteDoc(chessRoomKey(id));
+          delete lobby.rooms[id];
+          changed = true;
+        }
+      } else {
+        const pr = await getDoc<LivePokerRoomState>(pokerRoomKey(id));
+        if (pr && pr.hostId === playerId && pr.seats.length <= 1 && pr.phase === 'waiting') {
+          await deleteDoc(pokerRoomKey(id));
+          delete lobby.rooms[id];
+          changed = true;
+        }
+      }
+    }
+  }
+
+  for (const [cid, c] of Object.entries(lobby.challenges ?? {})) {
+    if (c.fromPlayerId === playerId) {
+      delete lobby.challenges![cid];
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    await saveLobby(lobby);
+    broadcastLobbyUpdate();
+  }
 }
 
 async function removeLobbyRoom(roomId: string): Promise<void> {
   const lobby = await loadLobby();
   delete lobby.rooms[roomId.toUpperCase()];
   await saveLobby(lobby);
+  broadcastLobbyUpdate();
 }
 
 async function loadLobby(): Promise<StoredLobby> {
   const raw = await getDoc<StoredLobby>(LOBBY_KEY);
-  return pruneLobby(raw ?? { players: {}, rooms: {} });
+  return pruneLobby(raw ?? { players: {}, rooms: {}, challenges: {} });
 }
 
 async function saveLobby(lobby: StoredLobby): Promise<void> {
@@ -130,6 +198,7 @@ async function upsertLobbyRoom(listing: OpenRoomListing): Promise<void> {
   const lobby = await loadLobby();
   lobby.rooms[listing.roomId] = listing;
   await saveLobby(lobby);
+  broadcastLobbyUpdate();
 }
 
 function toPublicChessRoom(
@@ -192,9 +261,11 @@ liveRouter.get('/lobby', async (_req, res) => {
     const [lobby, notifyCfg] = await Promise.all([loadLobby(), getNotifyConfig()]);
     const onlinePlayers = Object.values(lobby.players).sort((a, b) => b.updatedAt - a.updatedAt);
     const openRooms = Object.values(lobby.rooms).sort((a, b) => b.updatedAt - a.updatedAt);
+    const challenges = Object.values(lobby.challenges ?? {}).sort((a, b) => b.createdAt - a.createdAt);
     const state: LiveLobbyState = {
       onlinePlayers,
       openRooms,
+      challenges,
       notifyConfigured: Boolean(notifyCfg.ntfyTopic || notifyCfg.webhookUrl),
       ntfyTopicMasked: maskNtfyTopic(notifyCfg.ntfyTopic),
       hasWebhook: Boolean(notifyCfg.webhookUrl),
@@ -241,9 +312,11 @@ liveRouter.post('/heartbeat', async (req, res) => {
     }
 
     const notifyCfg = await getNotifyConfig();
+    broadcastLobbyUpdate();
     res.json({
       onlinePlayers: Object.values(lobby.players).sort((a, b) => b.updatedAt - a.updatedAt),
       openRooms: Object.values(lobby.rooms).sort((a, b) => b.updatedAt - a.updatedAt),
+      challenges: Object.values(lobby.challenges ?? {}).sort((a, b) => b.createdAt - a.createdAt),
       notifyConfigured: Boolean(notifyCfg.ntfyTopic || notifyCfg.webhookUrl),
       ntfyTopicMasked: maskNtfyTopic(notifyCfg.ntfyTopic),
       hasWebhook: Boolean(notifyCfg.webhookUrl),
@@ -290,6 +363,7 @@ liveRouter.get('/rooms/:roomId/meta', async (req, res) => {
       hostName: chessRoom.hostName,
       hasPasscode: Boolean(chessRoom.passcode),
       status: chessRoom.status,
+      isNamedTable: Boolean(isFamilyNamedTable(code)),
     });
   }
   const pokerRoom = await getDoc<LivePokerRoomState>(pokerRoomKey(code));
@@ -300,9 +374,368 @@ liveRouter.get('/rooms/:roomId/meta', async (req, res) => {
       hostName: pokerRoom.hostName,
       hasPasscode: Boolean(pokerRoom.passcode),
       status: pokerRoom.status,
+      isNamedTable: Boolean(isFamilyNamedTable(code)),
+    });
+  }
+  const namedType = isFamilyNamedTable(code);
+  if (namedType) {
+    return res.json({
+      roomId: code,
+      gameType: namedType,
+      hostName: 'Family Table',
+      hasPasscode: false,
+      status: 'waiting',
+      isNamedTable: true,
     });
   }
   return res.status(404).json({ error: `Room "${code}" not found.` });
+});
+
+// --- 1-Tap Dead-Easy Matchmaking ---
+
+async function createChessRoomInternal(opts: {
+  roomId: string;
+  hostId: string;
+  hostName: string;
+  hostColor?: 'w' | 'b' | 'random';
+  passcode?: string;
+}): Promise<StoredLiveChessRoom> {
+  const hostColor: 'w' | 'b' =
+    opts.hostColor === 'w' ? 'w' : opts.hostColor === 'b' ? 'b' : Math.random() < 0.5 ? 'w' : 'b';
+  const now = Date.now();
+  const room: StoredLiveChessRoom = {
+    roomId: opts.roomId,
+    version: 1,
+    hostId: opts.hostId,
+    hostName: opts.hostName,
+    passcode: opts.passcode,
+    status: 'waiting',
+    winnerColor: null,
+    whitePlayer: hostColor === 'w' ? { playerId: opts.hostId, displayName: opts.hostName } : null,
+    blackPlayer: hostColor === 'b' ? { playerId: opts.hostId, displayName: opts.hostName } : null,
+    fen: new Chess().fen(),
+    lastMove: null,
+    moveHistory: [],
+    chat: [],
+    rematchVotes: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  await putDoc(chessRoomKey(room.roomId), room);
+  await upsertLobbyRoom({
+    roomId: room.roomId,
+    gameType: 'chess',
+    hostName: room.hostName,
+    hasPasscode: Boolean(room.passcode),
+    playerCount: 1,
+    maxPlayers: 2,
+    status: 'waiting',
+    createdAt: now,
+    updatedAt: now,
+  });
+  return room;
+}
+
+liveRouter.post('/quick-match', async (req, res) => {
+  try {
+    const playerId = String(req.body?.playerId ?? '').trim();
+    if (!playerId) return res.status(400).json({ error: 'playerId is required.' });
+    const displayName = cleanName(req.body?.displayName, 'Player');
+    const gameType: 'chess' | 'poker' = req.body?.gameType === 'poker' ? 'poker' : 'chess';
+    const lobby = await loadLobby();
+
+    const candidates = Object.values(lobby.rooms)
+      .filter((r) => r.gameType === gameType && !r.hasPasscode && r.status === 'waiting')
+      .sort((a, b) => a.createdAt - b.createdAt);
+
+    if (gameType === 'chess') {
+      for (const c of candidates) {
+        const room = await getDoc<StoredLiveChessRoom>(chessRoomKey(c.roomId));
+        if (!room || room.status !== 'waiting') continue;
+        if (room.whitePlayer?.playerId === playerId || room.blackPlayer?.playerId === playerId) {
+          return res.json({ matched: false, gameType: 'chess', room: toPublicChessRoom(room, playerId) });
+        }
+        if (!room.whitePlayer) room.whitePlayer = { playerId, displayName };
+        else if (!room.blackPlayer) room.blackPlayer = { playerId, displayName };
+        else continue;
+        room.status = 'active';
+        room.version++;
+        room.updatedAt = Date.now();
+        await putDoc(chessRoomKey(room.roomId), room);
+        await upsertLobbyRoom({
+          roomId: room.roomId,
+          gameType: 'chess',
+          hostName: room.hostName,
+          hasPasscode: false,
+          playerCount: 2,
+          maxPlayers: 2,
+          status: 'active',
+          createdAt: room.createdAt,
+          updatedAt: room.updatedAt,
+        });
+        broadcastRoomUpdate(room.roomId);
+        return res.json({ matched: true, gameType: 'chess', room: toPublicChessRoom(room, playerId) });
+      }
+
+      const fresh = await createChessRoomInternal({
+        roomId: makeRoomCode('CH'),
+        hostId: playerId,
+        hostName: displayName,
+      });
+      const origin = getBaseOrigin(req);
+      await sendLiveAlert({
+        title: `${displayName} is waiting for live Chess`,
+        message: `Tap to join room ${fresh.roomId} immediately.`,
+        joinUrl: `${origin}/?join=${fresh.roomId}`,
+      });
+      return res.status(201).json({ matched: false, gameType: 'chess', room: toPublicChessRoom(fresh, playerId) });
+    }
+
+    // Poker quick-match
+    for (const c of candidates) {
+      const room = await getDoc<LivePokerRoomState>(pokerRoomKey(c.roomId));
+      if (!room || room.seats.length >= room.maxPlayers) continue;
+      const already = room.seats.some((s) => s.playerId === playerId);
+      if (already) {
+        return res.json({ matched: false, gameType: 'poker', room: toPublicLivePokerRoom(room, playerId) });
+      }
+      joinLivePokerSeat(room, playerId, displayName);
+      await putDoc(pokerRoomKey(room.roomId), room);
+      await upsertLobbyRoom({
+        roomId: room.roomId,
+        gameType: 'poker',
+        hostName: room.hostName,
+        hasPasscode: false,
+        playerCount: room.seats.length,
+        maxPlayers: room.maxPlayers,
+        status: room.phase === 'waiting' ? 'waiting' : 'active',
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+      });
+      broadcastRoomUpdate(room.roomId);
+      return res.json({ matched: true, gameType: 'poker', room: toPublicLivePokerRoom(room, playerId) });
+    }
+
+    const freshPoker = createLivePokerRoomState({
+      roomId: makeRoomCode('PK'),
+      hostId: playerId,
+      hostName: displayName,
+      maxPlayers: 4,
+    });
+    await putDoc(pokerRoomKey(freshPoker.roomId), freshPoker);
+    await upsertLobbyRoom({
+      roomId: freshPoker.roomId,
+      gameType: 'poker',
+      hostName: displayName,
+      hasPasscode: false,
+      playerCount: 1,
+      maxPlayers: 4,
+      status: 'waiting',
+      createdAt: freshPoker.createdAt,
+      updatedAt: freshPoker.updatedAt,
+    });
+    const origin = getBaseOrigin(req);
+    await sendLiveAlert({
+      title: `${displayName} opened a live Poker table`,
+      message: `Tap to join table ${freshPoker.roomId}.`,
+      joinUrl: `${origin}/?join=${freshPoker.roomId}`,
+    });
+    return res.status(201).json({ matched: false, gameType: 'poker', room: toPublicLivePokerRoom(freshPoker, playerId) });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Quick match failed.' });
+  }
+});
+
+liveRouter.post('/named-room', async (req, res) => {
+  try {
+    const playerId = String(req.body?.playerId ?? '').trim();
+    if (!playerId) return res.status(400).json({ error: 'playerId is required.' });
+    const displayName = cleanName(req.body?.displayName, 'Friend');
+    const slug = sanitizeNamedSlug(req.body?.slug);
+    if (slug.length < 3) return res.status(400).json({ error: 'Invalid table name.' });
+    const inferred = isFamilyNamedTable(slug);
+    const gameType: 'chess' | 'poker' =
+      inferred ?? (req.body?.gameType === 'poker' ? 'poker' : 'chess');
+
+    if (gameType === 'chess') {
+      let room = await getDoc<StoredLiveChessRoom>(chessRoomKey(slug));
+      const isFinished =
+        room &&
+        room.status !== 'waiting' &&
+        room.status !== 'active';
+      const alreadyIn =
+        room &&
+        (room.whitePlayer?.playerId === playerId || room.blackPlayer?.playerId === playerId);
+
+      if (!room || (isFinished && !alreadyIn)) {
+        room = await createChessRoomInternal({
+          roomId: slug,
+          hostId: playerId,
+          hostName: displayName,
+        });
+        const origin = getBaseOrigin(req);
+        await sendLiveAlert({
+          title: `${displayName} opened ${slug}!`,
+          message: 'Tap to sit down at the family Chess board.',
+          joinUrl: `${origin}/?join=${slug}`,
+        });
+        return res.status(201).json({ gameType: 'chess', room: toPublicChessRoom(room, playerId) });
+      }
+
+      if (!alreadyIn) {
+        if (!room.whitePlayer) room.whitePlayer = { playerId, displayName };
+        else if (!room.blackPlayer) room.blackPlayer = { playerId, displayName };
+        if (room.whitePlayer && room.blackPlayer && room.status === 'waiting') {
+          room.status = 'active';
+        }
+        room.version++;
+        room.updatedAt = Date.now();
+        await putDoc(chessRoomKey(slug), room);
+        await upsertLobbyRoom({
+          roomId: slug,
+          gameType: 'chess',
+          hostName: room.hostName,
+          hasPasscode: false,
+          playerCount: (room.whitePlayer ? 1 : 0) + (room.blackPlayer ? 1 : 0),
+          maxPlayers: 2,
+          status: room.status === 'waiting' ? 'waiting' : 'active',
+          createdAt: room.createdAt,
+          updatedAt: room.updatedAt,
+        });
+        broadcastRoomUpdate(slug);
+      }
+      return res.json({ gameType: 'chess', room: toPublicChessRoom(room, playerId) });
+    }
+
+    // Named Poker table
+    let room = await getDoc<LivePokerRoomState>(pokerRoomKey(slug));
+    if (!room) {
+      room = createLivePokerRoomState({
+        roomId: slug,
+        hostId: playerId,
+        hostName: displayName,
+        maxPlayers: 6,
+      });
+      await putDoc(pokerRoomKey(slug), room);
+      await upsertLobbyRoom({
+        roomId: slug,
+        gameType: 'poker',
+        hostName: displayName,
+        hasPasscode: false,
+        playerCount: 1,
+        maxPlayers: 6,
+        status: 'waiting',
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+      });
+      const origin = getBaseOrigin(req);
+      await sendLiveAlert({
+        title: `${displayName} opened ${slug}!`,
+        message: 'Tap to take a seat at the family Poker table.',
+        joinUrl: `${origin}/?join=${slug}`,
+      });
+      return res.status(201).json({ gameType: 'poker', room: toPublicLivePokerRoom(room, playerId) });
+    }
+
+    joinLivePokerSeat(room, playerId, displayName);
+    await putDoc(pokerRoomKey(slug), room);
+    await upsertLobbyRoom({
+      roomId: slug,
+      gameType: 'poker',
+      hostName: room.hostName,
+      hasPasscode: false,
+      playerCount: room.seats.length,
+      maxPlayers: room.maxPlayers,
+      status: room.phase === 'waiting' ? 'waiting' : 'active',
+      createdAt: room.createdAt,
+      updatedAt: room.updatedAt,
+    });
+    broadcastRoomUpdate(slug);
+    return res.json({ gameType: 'poker', room: toPublicLivePokerRoom(room, playerId) });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Could not open named room.' });
+  }
+});
+
+liveRouter.post('/challenge', async (req, res) => {
+  try {
+    const fromPlayerId = String(req.body?.fromPlayerId ?? '').trim();
+    const toPlayerId = String(req.body?.toPlayerId ?? '').trim();
+    const fromName = cleanName(req.body?.fromName, 'Friend');
+    const gameType: 'chess' | 'poker' = req.body?.gameType === 'poker' ? 'poker' : 'chess';
+    if (!fromPlayerId || !toPlayerId) {
+      return res.status(400).json({ error: 'fromPlayerId and toPlayerId are required.' });
+    }
+
+    let roomPublic: unknown;
+    let roomId: string;
+    if (gameType === 'chess') {
+      roomId = makeRoomCode('CH');
+      const room = await createChessRoomInternal({
+        roomId,
+        hostId: fromPlayerId,
+        hostName: fromName,
+      });
+      roomPublic = toPublicChessRoom(room, fromPlayerId);
+    } else {
+      roomId = makeRoomCode('PK');
+      const room = createLivePokerRoomState({
+        roomId,
+        hostId: fromPlayerId,
+        hostName: fromName,
+        maxPlayers: 4,
+      });
+      await putDoc(pokerRoomKey(roomId), room);
+      await upsertLobbyRoom({
+        roomId,
+        gameType: 'poker',
+        hostName: fromName,
+        hasPasscode: false,
+        playerCount: 1,
+        maxPlayers: 4,
+        status: 'waiting',
+        createdAt: room.createdAt,
+        updatedAt: room.updatedAt,
+      });
+      roomPublic = toPublicLivePokerRoom(room, fromPlayerId);
+    }
+
+    const challenge: LiveChallenge = {
+      id: uuidv4(),
+      fromPlayerId,
+      fromName,
+      toPlayerId,
+      gameType,
+      roomId,
+      createdAt: Date.now(),
+    };
+    const lobby = await loadLobby();
+    lobby.challenges = lobby.challenges ?? {};
+    lobby.challenges[challenge.id] = challenge;
+    await saveLobby(lobby);
+    broadcastLobbyUpdate();
+
+    const origin = getBaseOrigin(req);
+    await sendLiveAlert({
+      title: `${fromName} challenged you to ${gameType === 'chess' ? 'Chess' : 'Poker'}!`,
+      message: `Tap to accept and play right away.`,
+      joinUrl: `${origin}/?join=${roomId}`,
+    });
+
+    res.status(201).json({ challenge, gameType, room: roomPublic });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to send challenge.' });
+  }
+});
+
+liveRouter.post('/challenge/:id/dismiss', async (req, res) => {
+  const lobby = await loadLobby();
+  if (lobby.challenges?.[req.params.id]) {
+    delete lobby.challenges[req.params.id];
+    await saveLobby(lobby);
+    broadcastLobbyUpdate();
+  }
+  res.json({ ok: true });
 });
 
 // --- Live Chess (1v1) ---
@@ -471,6 +904,7 @@ liveRouter.post('/chess/rooms/:roomId/move', async (req, res) => {
   room.version++;
   room.updatedAt = Date.now();
   await putDoc(chessRoomKey(room.roomId), room);
+  broadcastRoomUpdate(room.roomId);
   res.json(toPublicChessRoom(room, playerId));
 });
 
@@ -494,6 +928,7 @@ liveRouter.post('/chess/rooms/:roomId/chat', async (req, res) => {
   room.version++;
   room.updatedAt = Date.now();
   await putDoc(chessRoomKey(room.roomId), room);
+  broadcastRoomUpdate(room.roomId);
   res.json(toPublicChessRoom(room, playerId));
 });
 
@@ -530,6 +965,7 @@ liveRouter.post('/chess/rooms/:roomId/resign', async (req, res) => {
     room.version++;
     room.updatedAt = Date.now();
     await putDoc(chessRoomKey(room.roomId), room);
+    broadcastRoomUpdate(room.roomId);
   }
   res.json(toPublicChessRoom(room, playerId));
 });
@@ -732,6 +1168,7 @@ liveRouter.post('/poker/rooms/:roomId/action', async (req, res) => {
   try {
     applyLivePokerAction(room, playerId, action, amount);
     await putDoc(pokerRoomKey(room.roomId), room);
+    broadcastRoomUpdate(room.roomId);
     res.json(toPublicLivePokerRoom(room, playerId));
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid action.' });
@@ -757,6 +1194,7 @@ liveRouter.post('/poker/rooms/:roomId/chat', async (req, res) => {
   room.version++;
   room.updatedAt = Date.now();
   await putDoc(pokerRoomKey(room.roomId), room);
+  broadcastRoomUpdate(room.roomId);
   res.json(toPublicLivePokerRoom(room, playerId));
 });
 

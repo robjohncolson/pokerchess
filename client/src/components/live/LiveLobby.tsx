@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Bell,
+  Bookmark,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -45,6 +46,9 @@ interface LiveLobbyProps {
   onToggleSound: () => void;
   initialJoinCode: string | null;
   onClearJoinCode: () => void;
+  preloadedChess?: LiveChessRoomPublic | null;
+  preloadedPoker?: LivePokerRoomPublic | null;
+  onClearPreloaded?: () => void;
   onLobbyChange: (l: LiveLobbyState) => void;
 }
 
@@ -54,6 +58,7 @@ interface InviteMeta {
   hostName: string;
   hasPasscode: boolean;
   status: string;
+  isNamedTable?: boolean;
 }
 
 export function LiveLobby({
@@ -63,14 +68,29 @@ export function LiveLobby({
   onToggleSound,
   initialJoinCode,
   onClearJoinCode,
+  preloadedChess,
+  preloadedPoker,
+  onClearPreloaded,
   onLobbyChange,
 }: LiveLobbyProps) {
   const [playerId] = useState<string>(() => getOrCreatePlayerId());
   const [displayName, setDisplayName] = useState<string>(() => getStoredDisplayName());
   const [myStatus, setMyStatus] = useState<LivePlayerStatus>('browsing');
   const [statusNote, setStatusNote] = useState<string>('');
-  const [activeChess, setActiveChess] = useState<LiveChessRoomPublic | null>(null);
-  const [activePoker, setActivePoker] = useState<LivePokerRoomPublic | null>(null);
+  const [activeChess, setActiveChess] = useState<LiveChessRoomPublic | null>(preloadedChess ?? null);
+  const [activePoker, setActivePoker] = useState<LivePokerRoomPublic | null>(preloadedPoker ?? null);
+
+  useEffect(() => {
+    if (preloadedChess) {
+      setActiveChess(preloadedChess);
+      setActivePoker(null);
+      onClearPreloaded?.();
+    } else if (preloadedPoker) {
+      setActivePoker(preloadedPoker);
+      setActiveChess(null);
+      onClearPreloaded?.();
+    }
+  }, [preloadedChess, preloadedPoker]);
 
   // Dedicated Invite Join Wizard state
   const [inviteMeta, setInviteMeta] = useState<InviteMeta | null>(null);
@@ -198,13 +218,93 @@ export function LiveLobby({
     }
   };
 
-  const performJoin = async (roomId: string, gameType: 'chess' | 'poker', passcode: string) => {
+  const handleQuickMatch = async (gameType: 'chess' | 'poker') => {
+    const cleanName = displayName.trim() || 'Player';
+    saveName(cleanName);
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.quickMatchLive({ playerId, displayName: cleanName, gameType });
+      if (res.gameType === 'chess') {
+        setActiveChess(res.room as LiveChessRoomPublic);
+      } else {
+        setActivePoker(res.room as LivePokerRoomPublic);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Quick match failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenFamilyTable = async (slug: 'FAMILY-CHESS' | 'FAMILY-POKER') => {
+    const cleanName = displayName.trim() || 'Player';
+    saveName(cleanName);
+    const gameType = slug === 'FAMILY-CHESS' ? 'chess' : 'poker';
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.openNamedRoom({ slug, gameType, playerId, displayName: cleanName });
+      if (res.gameType === 'chess') {
+        setActiveChess(res.room as LiveChessRoomPublic);
+      } else {
+        setActivePoker(res.room as LivePokerRoomPublic);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open family table.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChallengePlayer = async (toPlayerId: string, gameType: 'chess' | 'poker') => {
     const cleanName = displayName.trim() || 'Friend';
     saveName(cleanName);
     setBusy(true);
     setError(null);
     try {
-      if (gameType === 'chess') {
+      const res = await api.sendLiveChallenge({
+        fromPlayerId: playerId,
+        fromName: cleanName,
+        toPlayerId,
+        gameType,
+      });
+      if (res.gameType === 'chess') {
+        setActiveChess(res.room as LiveChessRoomPublic);
+      } else {
+        setActivePoker(res.room as LivePokerRoomPublic);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send challenge.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const performJoin = async (
+    roomId: string,
+    gameType: 'chess' | 'poker',
+    passcode: string,
+    isNamedTable?: boolean
+  ) => {
+    const cleanName = displayName.trim() || 'Friend';
+    saveName(cleanName);
+    setBusy(true);
+    setError(null);
+    try {
+      if (isNamedTable) {
+        const res = await api.openNamedRoom({
+          slug: roomId,
+          gameType,
+          playerId,
+          displayName: cleanName,
+        });
+        if (res.gameType === 'chess') {
+          setActiveChess(res.room as LiveChessRoomPublic);
+        } else {
+          setActivePoker(res.room as LivePokerRoomPublic);
+        }
+      } else if (gameType === 'chess') {
         const room = await api.joinLiveChessRoom(roomId, {
           playerId,
           displayName: cleanName,
@@ -368,7 +468,12 @@ export function LiveLobby({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              performJoin(inviteMeta.roomId, inviteMeta.gameType, invitePasscode);
+              performJoin(
+                inviteMeta.roomId,
+                inviteMeta.gameType,
+                invitePasscode,
+                inviteMeta.isNamedTable
+              );
             }}
             className="space-y-4 text-left"
           >
@@ -549,25 +654,25 @@ export function LiveLobby({
         </section>
       )}
 
-      {/* Step 2: 1-Click Start New Game */}
+      {/* Step 2: 1-Tap Auto-Match */}
       <section className="space-y-2.5">
         <div className="text-sm font-semibold text-slate-200">
-          2. Start a New Live Game &amp; Share the Link
+          2. One-Tap Matchmaking (Joins Anyone Waiting, or Opens a Table)
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <button
             type="button"
             disabled={busy}
-            onClick={handleCreateChess}
-            className="p-6 rounded-2xl border-2 border-amber-400/50 bg-amber-500/12 hover:bg-amber-500/20 text-left transition cursor-pointer flex items-center justify-between gap-3"
+            onClick={() => handleQuickMatch('chess')}
+            className="p-6 rounded-2xl border-2 border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-left transition cursor-pointer flex items-center justify-between gap-3 shadow-lg"
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-amber-500/25 flex items-center justify-center shrink-0">
                 <Crown className="w-7 h-7 text-amber-300" />
               </div>
               <div>
-                <div className="text-lg font-bold text-white">Start a Chess Game</div>
-                <div className="text-xs text-amber-100/80">1-on-1 · Gets a link to text</div>
+                <div className="text-lg font-bold text-white">Quick Match Chess</div>
+                <div className="text-xs text-amber-100/85">Pairs automatically · Zero codes</div>
               </div>
             </div>
             <ArrowRight className="w-5 h-5 text-amber-300 shrink-0" />
@@ -576,16 +681,16 @@ export function LiveLobby({
           <button
             type="button"
             disabled={busy}
-            onClick={handleCreatePoker}
-            className="p-6 rounded-2xl border-2 border-emerald-400/50 bg-emerald-500/12 hover:bg-emerald-500/20 text-left transition cursor-pointer flex items-center justify-between gap-3"
+            onClick={() => handleQuickMatch('poker')}
+            className="p-6 rounded-2xl border-2 border-emerald-400/60 bg-emerald-500/15 hover:bg-emerald-500/25 text-left transition cursor-pointer flex items-center justify-between gap-3 shadow-lg"
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-emerald-500/20 flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-emerald-500/25 flex items-center justify-center shrink-0">
                 <Spade className="w-7 h-7 text-emerald-300" />
               </div>
               <div>
-                <div className="text-lg font-bold text-white">Start a Poker Table</div>
-                <div className="text-xs text-emerald-100/80">Up to 4 players · Rules visible</div>
+                <div className="text-lg font-bold text-white">Quick Match Poker</div>
+                <div className="text-xs text-emerald-100/85">Pairs automatically · Rules visible</div>
               </div>
             </div>
             <ArrowRight className="w-5 h-5 text-emerald-300 shrink-0" />
@@ -593,41 +698,106 @@ export function LiveLobby({
         </div>
       </section>
 
-      {/* Online Players (only shown if someone is online) */}
-      {onlinePlayers.length > 0 && (
-        <section className="rounded-2xl border border-slate-800 bg-[#121923] p-4 space-y-2.5">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Online Now ({onlinePlayers.length})
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {onlinePlayers.map((p) => (
-              <div
-                key={p.playerId}
-                className="px-3 py-1.5 rounded-full border border-slate-700 bg-slate-900 text-xs flex items-center gap-2"
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    p.status === 'open_chess'
-                      ? 'bg-amber-400'
-                      : p.status === 'open_poker'
-                      ? 'bg-emerald-400'
-                      : p.status === 'in_game'
-                      ? 'bg-purple-400'
-                      : 'bg-slate-500'
-                  }`}
-                />
-                <span className="font-semibold text-white">{p.displayName}</span>
-                {p.status !== 'browsing' && (
-                  <span className="text-slate-400">
-                    {p.status === 'open_chess'
-                      ? 'Open: Chess'
-                      : p.status === 'open_poker'
-                      ? 'Open: Poker'
-                      : 'Playing'}
-                  </span>
-                )}
+      {/* Permanent Family Table Bookmarks */}
+      <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-5 space-y-3">
+        <div className="text-sm font-bold text-emerald-200 flex items-center gap-2">
+          <Bookmark className="w-4 h-4 text-emerald-400" />
+          Permanent Family Tables (One Bookmark Forever)
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {(
+            [
+              { slug: 'FAMILY-CHESS' as const, label: 'Family Chess Board', color: 'border-amber-400/40 text-amber-200' },
+              { slug: 'FAMILY-POKER' as const, label: 'Family Poker Table', color: 'border-emerald-400/40 text-emerald-200' },
+            ]
+          ).map((t) => (
+            <div
+              key={t.slug}
+              className="rounded-xl border border-slate-700 bg-slate-900/75 p-3.5 flex items-center justify-between gap-2"
+            >
+              <span className={`text-sm font-bold ${t.color}`}>{t.label}</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => copyRoomLink(t.slug)}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 flex items-center gap-1 cursor-pointer"
+                  title="Copy permanent link"
+                >
+                  {copiedId === t.slug ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedId === t.slug ? 'Copied' : 'Link'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleOpenFamilyTable(t.slug)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Sit Down
+                </button>
               </div>
-            ))}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Online Players with 1-Tap Direct Challenge */}
+      {onlinePlayers.length > 0 && (
+        <section className="rounded-2xl border border-slate-800 bg-[#121923] p-5 space-y-3">
+          <div className="text-sm font-bold text-white">
+            Online Now ({onlinePlayers.length}) — Tap to Challenge Directly
+          </div>
+          <div className="space-y-2">
+            {onlinePlayers.map((p) => {
+              const isMe = p.playerId === playerId;
+              return (
+                <div
+                  key={p.playerId}
+                  className="rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        p.status === 'open_chess'
+                          ? 'bg-amber-400'
+                          : p.status === 'open_poker'
+                          ? 'bg-emerald-400'
+                          : p.status === 'in_game'
+                          ? 'bg-purple-400'
+                          : 'bg-slate-500'
+                      }`}
+                    />
+                    <span className="text-sm font-bold text-white">
+                      {p.displayName} {isMe ? <span className="text-slate-400 font-normal">(you)</span> : null}
+                    </span>
+                    {p.status !== 'browsing' && (
+                      <span className="text-xs text-slate-300">
+                        · {p.status === 'open_chess' ? 'Open for Chess' : p.status === 'open_poker' ? 'Open for Poker' : 'In Game'}
+                      </span>
+                    )}
+                  </div>
+                  {!isMe && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleChallengePlayer(p.playerId, 'chess')}
+                        className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer"
+                      >
+                        Challenge Chess
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleChallengePlayer(p.playerId, 'poker')}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
+                      >
+                        Challenge Poker
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -674,6 +844,14 @@ export function LiveLobby({
                   placeholder="Optional passcode"
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
                 />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleCreateChess}
+                  className="w-full py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-semibold text-xs cursor-pointer"
+                >
+                  Create Custom Chess Room
+                </button>
               </div>
 
               <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-900/50 border border-slate-800">
@@ -701,6 +879,14 @@ export function LiveLobby({
                   placeholder="Optional passcode"
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
                 />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleCreatePoker}
+                  className="w-full py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 font-semibold text-xs cursor-pointer"
+                >
+                  Create Custom Poker Table
+                </button>
               </div>
             </div>
 

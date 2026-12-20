@@ -6,6 +6,7 @@ import type {
   DealMode,
   DebriefReport,
   HealthStatus,
+  LiveChallenge,
   LiveChessRoomPublic,
   LiveLobbyState,
   LivePlayerStatus,
@@ -287,7 +288,56 @@ export const api = {
       hostName: string;
       hasPasscode: boolean;
       status: string;
+      isNamedTable?: boolean;
     }>(`/api/live/rooms/${encodeURIComponent(roomId)}/meta`),
+
+  quickMatchLive: (opts: {
+    playerId: string;
+    displayName: string;
+    gameType: 'chess' | 'poker';
+  }) =>
+    request<{
+      matched: boolean;
+      gameType: 'chess' | 'poker';
+      room: LiveChessRoomPublic | LivePokerRoomPublic;
+    }>('/api/live/quick-match', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  openNamedRoom: (opts: {
+    slug: string;
+    gameType: 'chess' | 'poker';
+    playerId: string;
+    displayName: string;
+  }) =>
+    request<{
+      gameType: 'chess' | 'poker';
+      room: LiveChessRoomPublic | LivePokerRoomPublic;
+    }>('/api/live/named-room', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  sendLiveChallenge: (opts: {
+    fromPlayerId: string;
+    fromName: string;
+    toPlayerId: string;
+    gameType: 'chess' | 'poker';
+  }) =>
+    request<{
+      challenge: LiveChallenge;
+      gameType: 'chess' | 'poker';
+      room: LiveChessRoomPublic | LivePokerRoomPublic;
+    }>('/api/live/challenge', {
+      method: 'POST',
+      body: JSON.stringify(opts),
+    }),
+
+  dismissLiveChallenge: (id: string) =>
+    request<{ ok: boolean }>(`/api/live/challenge/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+    }),
 
   createLiveChessRoom: (opts: {
     playerId: string;

@@ -13,6 +13,7 @@ import { api } from '../../api';
 import { PlayingCard } from '../poker/PlayingCard';
 import { PokerRulesPanel } from '../poker/PokerRulesPanel';
 import { playNotifyChime } from '../../utils/sound';
+import { subscribeRoomUpdates } from '../../utils/realtime';
 
 interface LivePokerMatchProps {
   roomId: string;
@@ -88,7 +89,7 @@ export function LivePokerMatch({
   }, [room.legalActions?.minRaiseTo, room.phase, room.actionSeat]);
 
   useEffect(() => {
-    const interval = setInterval(async () => {
+    const fetchRoom = async () => {
       if (document.visibilityState !== 'visible') return;
       try {
         const next = await api.getLivePokerRoom(roomId, playerId);
@@ -104,8 +105,15 @@ export function LivePokerMatch({
       } catch {
         // ignore transient poll errors
       }
-    }, 2000);
-    return () => clearInterval(interval);
+    };
+    const unsubscribe = subscribeRoomUpdates(roomId, () => {
+      fetchRoom();
+    });
+    const interval = setInterval(fetchRoom, 2000);
+    return () => {
+      unsubscribe();
+      clearInterval(interval);
+    };
   }, [roomId, playerId, soundEnabled]);
 
   const inviteUrl = `${window.location.origin}/?join=${room.roomId}`;

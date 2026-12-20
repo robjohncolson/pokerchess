@@ -1,15 +1,29 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  Bookmark,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Crown,
   Radio,
   Spade,
   Sparkles,
-  Users,
 } from 'lucide-react';
-import type { HealthStatus, LiveLobbyState, UserProfile } from '../../../shared/types';
+import type {
+  HealthStatus,
+  LiveChessRoomPublic,
+  LiveLobbyState,
+  LivePokerRoomPublic,
+  UserProfile,
+} from '../../../shared/types';
+import {
+  api,
+  getOrCreatePlayerId,
+  getStoredDisplayName,
+  setStoredDisplayName,
+} from '../api';
 import type { ActiveTab } from '../App';
 
 interface HubProps {
@@ -18,21 +32,66 @@ interface HubProps {
   lobby: LiveLobbyState | null;
   onNavigate: (tab: ActiveTab) => void;
   onJoinRoom: (roomId: string) => void;
+  onQuickMatched: (gameType: 'chess' | 'poker', room: LiveChessRoomPublic | LivePokerRoomPublic) => void;
 }
 
-export function Hub({ health, profile, lobby, onNavigate, onJoinRoom }: HubProps) {
+export function Hub({
+  health,
+  profile,
+  lobby,
+  onNavigate,
+  onJoinRoom,
+  onQuickMatched,
+}: HubProps) {
   const [selectedGame, setSelectedGame] = useState<'chess' | 'poker' | null>(null);
+  const [displayName, setDisplayName] = useState<string>(() => getStoredDisplayName());
+  const [matching, setMatching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
   const waitingRooms = lobby?.openRooms.filter((r) => r.status === 'waiting') ?? [];
   const topWaitingRoom = waitingRooms[0] ?? null;
-
   const matchingRooms = selectedGame
     ? waitingRooms.filter((r) => r.gameType === selectedGame)
     : [];
 
   const prog = profile?.progression;
   const aiLabel = health?.deepseekConfigured ? 'Smart AI (Online)' : 'Built-in Computer (Offline)';
+
+  const handleNameChange = (val: string) => {
+    setDisplayName(val);
+    setStoredDisplayName(val);
+  };
+
+  const handleQuickMatch = async (gameType: 'chess' | 'poker') => {
+    setMatching(true);
+    setError(null);
+    const cleanName = displayName.trim() || 'Player';
+    setStoredDisplayName(cleanName);
+    try {
+      const res = await api.quickMatchLive({
+        playerId: getOrCreatePlayerId(),
+        displayName: cleanName,
+        gameType,
+      });
+      onQuickMatched(res.gameType, res.room);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start quick match.');
+    } finally {
+      setMatching(false);
+    }
+  };
+
+  const copyFamilyLink = async (slug: string) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/?join=${slug}`);
+      setCopiedSlug(slug);
+      setTimeout(() => setCopiedSlug(null), 1800);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -49,7 +108,7 @@ export function Hub({ health, profile, lobby, onNavigate, onJoinRoom }: HubProps
                 {topWaitingRoom.gameType === 'chess' ? 'Chess' : 'Poker'}!
               </div>
               <div className="text-sm text-emerald-200">
-                Room <span className="font-mono font-semibold">{topWaitingRoom.roomId}</span> · Tap the button to jump right in.
+                Room <span className="font-mono font-semibold">{topWaitingRoom.roomId}</span> · Tap to jump right in.
               </div>
             </div>
           </div>
@@ -70,7 +129,7 @@ export function Hub({ health, profile, lobby, onNavigate, onJoinRoom }: HubProps
             What would you like to play?
           </h1>
           <p className="text-base text-slate-300">
-            Pick a game below. We’ll match you with a live friend first, or start a smart opponent right away.
+            One tap matches you with a live friend first, then smart AI, or offline computer.
           </p>
         </div>
 
@@ -112,7 +171,7 @@ export function Hub({ health, profile, lobby, onNavigate, onJoinRoom }: HubProps
             </div>
             <div className="text-2xl font-bold text-white">Texas Hold’em Poker</div>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Beginner-friendly cards &amp; betting. Hand rankings and rules stay visible the whole time.
+              Beginner-friendly cards &amp; betting. Rules stay visible the whole time.
             </p>
             {waitingRooms.some((r) => r.gameType === 'poker') && (
               <span className="self-start text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-400 text-slate-950">
@@ -123,43 +182,44 @@ export function Hub({ health, profile, lobby, onNavigate, onJoinRoom }: HubProps
         </div>
       </section>
 
-      {/* Step 2: Smart Priority Choices (Live Human → Invite Friend → Smart AI) */}
+      {/* Step 2: Dead-Easy 1-Tap Play */}
       {selectedGame && (
         <section className="rounded-2xl border border-slate-700 bg-[#121923] p-6 space-y-4 shadow-xl animate-card-in">
           <h2 className="text-xl font-bold text-white text-center">
-            Who would you like to play {selectedGame === 'chess' ? 'Chess' : 'Poker'} with?
+            Play {selectedGame === 'chess' ? 'Chess' : 'Poker'} Now
           </h2>
 
           <div className="space-y-3 max-w-xl mx-auto">
-            {/* Priority 1: Join a Live Human Waiting Right Now */}
-            {matchingRooms.map((r) => (
-              <button
-                key={r.roomId}
-                type="button"
-                onClick={() => onJoinRoom(r.roomId)}
-                className="w-full py-4 px-5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-base flex items-center justify-between transition cursor-pointer shadow-lg"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Radio className="w-5 h-5" />
-                  Join {r.hostName}’s Live Game ({r.roomId})
-                </span>
-                <ArrowRight className="w-5 h-5" />
-              </button>
-            ))}
+            {!getStoredDisplayName() && (
+              <input
+                type="text"
+                value={displayName}
+                onChange={(e) => handleNameChange(e.target.value)}
+                placeholder="Your first name (e.g. Robert or Dad)"
+                className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-600 text-base text-white focus:border-emerald-400 focus:outline-none"
+              />
+            )}
 
-            {/* Priority 1b: Play with a Friend via Link */}
+            {error && (
+              <div className="text-sm text-rose-200 bg-rose-500/15 border border-rose-500/40 rounded-xl px-4 py-2.5">
+                {error}
+              </div>
+            )}
+
+            {/* Priority 1: 1-Tap Auto-Match (joins waiting human immediately or opens table!) */}
             <button
               type="button"
-              onClick={() => onNavigate('live')}
-              className={`w-full py-4 px-5 rounded-xl font-bold text-base flex items-center justify-between transition cursor-pointer border-2 ${
-                matchingRooms.length === 0
-                  ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300 text-slate-950 shadow-lg'
-                  : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-white'
-              }`}
+              disabled={matching}
+              onClick={() => handleQuickMatch(selectedGame)}
+              className="w-full py-4 px-5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 text-slate-950 font-bold text-base flex items-center justify-between transition cursor-pointer shadow-lg"
             >
               <span className="flex items-center gap-2.5">
-                <Users className="w-5 h-5" />
-                Play with a Friend (Live Link)
+                <Radio className="w-5 h-5" />
+                {matching
+                  ? 'Matching…'
+                  : matchingRooms.length > 0
+                  ? `Join ${matchingRooms[0].hostName}’s Live Game Now`
+                  : `Play a Live Person Now (Auto-Match)`}
               </span>
               <ArrowRight className="w-5 h-5" />
             </button>
@@ -172,20 +232,44 @@ export function Hub({ health, profile, lobby, onNavigate, onJoinRoom }: HubProps
             >
               <span className="flex items-center gap-2.5">
                 <Sparkles className="w-5 h-5 text-amber-300" />
-                <span>
-                  Practice vs {aiLabel}
-                </span>
+                Practice vs {aiLabel}
               </span>
               <ArrowRight className="w-5 h-5" />
             </button>
-            <p className="text-center text-xs text-slate-400">
-              Automatically prefers a live person, then smart online AI, and falls back to offline computer if disconnected.
-            </p>
           </div>
         </section>
       )}
 
-      {/* Collapsible Details Drawer (Hidden by Default) */}
+      {/* Permanent Family Bookmark Links */}
+      <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-5 space-y-3">
+        <div className="flex items-center gap-2 text-base font-bold text-emerald-200">
+          <Bookmark className="w-5 h-5 text-emerald-400" />
+          Permanent Family Table Links (Bookmark Once Forever!)
+        </div>
+        <p className="text-sm text-slate-300">
+          Save one of these on your dad’s iPad or computer. Whenever you both tap it, you land on the exact same board — no codes needed.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => copyFamilyLink('FAMILY-CHESS')}
+            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-400/50 text-amber-200 font-semibold text-sm flex items-center gap-2 cursor-pointer"
+          >
+            {copiedSlug === 'FAMILY-CHESS' ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            {copiedSlug === 'FAMILY-CHESS' ? 'Copied Family Chess Link!' : 'Copy Family Chess Link'}
+          </button>
+          <button
+            type="button"
+            onClick={() => copyFamilyLink('FAMILY-POKER')}
+            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-400/50 text-emerald-200 font-semibold text-sm flex items-center gap-2 cursor-pointer"
+          >
+            {copiedSlug === 'FAMILY-POKER' ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            {copiedSlug === 'FAMILY-POKER' ? 'Copied Family Poker Link!' : 'Copy Family Poker Link'}
+          </button>
+        </div>
+      </section>
+
+      {/* Collapsible Details Drawer */}
       <section className="rounded-2xl border border-slate-800 bg-[#0f1620]">
         <button
           type="button"

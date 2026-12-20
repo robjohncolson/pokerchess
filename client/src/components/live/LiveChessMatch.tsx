@@ -17,6 +17,7 @@ import type { DebriefReport, LiveChessRoomPublic } from '../../../../shared/type
 import { api } from '../../api';
 import { ChessBoard } from '../chess/ChessBoard';
 import { playNotifyChime } from '../../utils/sound';
+import { subscribeRoomUpdates } from '../../utils/realtime';
 
 interface LiveChessMatchProps {
   roomId: string;
@@ -60,7 +61,7 @@ export function LiveChessMatch({
   const prevStatusRef = useRef<string>(initialRoom.status);
 
   useEffect(() => {
-    const interval = setInterval(async () => {
+    const fetchRoom = async () => {
       if (document.visibilityState !== 'visible') return;
       try {
         const next = await api.getLiveChessRoom(roomId, playerId);
@@ -80,8 +81,15 @@ export function LiveChessMatch({
       } catch {
         // ignore transient poll errors
       }
-    }, 2000);
-    return () => clearInterval(interval);
+    };
+    const unsubscribe = subscribeRoomUpdates(roomId, () => {
+      fetchRoom();
+    });
+    const interval = setInterval(fetchRoom, 2000);
+    return () => {
+      unsubscribe();
+      clearInterval(interval);
+    };
   }, [roomId, playerId, soundEnabled]);
 
   const inviteUrl = `${window.location.origin}/?join=${room.roomId}`;
