@@ -13,7 +13,6 @@ import type {
   UserProfile,
 } from '../../shared/types';
 
-const STATE_HEADER = 'x-pokerchess-state';
 const TOKEN_STORAGE_KEY = 'pokerchess_tokens';
 
 function loadTokens(): Record<string, string> {
@@ -25,7 +24,7 @@ function loadTokens(): Record<string, string> {
   }
 }
 
-function saveToken(id: string | undefined, token: string | null) {
+function saveToken(id: string | undefined, token: string | null | undefined) {
   if (!id || !token) return;
   try {
     const map = loadTokens();
@@ -46,29 +45,47 @@ async function request<T>(url: string, init?: RequestInit, stateId?: string): Pr
     'Content-Type': 'application/json',
     ...((init?.headers as Record<string, string> | undefined) ?? {}),
   };
+
+  let body = init?.body;
+  const method = (init?.method ?? 'GET').toUpperCase();
   const token = getToken(stateId);
-  if (token) {
-    headers[STATE_HEADER] = token;
+
+  if (method === 'POST' && token) {
+    let parsedBody: Record<string, unknown> = {};
+    if (typeof body === 'string' && body.trim().length > 0) {
+      try {
+        parsedBody = JSON.parse(body) as Record<string, unknown>;
+      } catch {
+        parsedBody = {};
+      }
+    }
+    body = JSON.stringify({ ...parsedBody, _stateToken: token });
   }
 
   const res = await fetch(url, {
     ...init,
+    method,
     headers,
+    body,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
   }
 
-  const nextToken = res.headers.get(STATE_HEADER);
-  if (nextToken && data && typeof data === 'object') {
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
     const obj = data as {
+      _stateToken?: string;
       sessionId?: string;
       gameId?: string;
       state?: { sessionId?: string; gameId?: string };
     };
-    const id = obj.sessionId ?? obj.gameId ?? obj.state?.sessionId ?? obj.state?.gameId ?? stateId;
-    saveToken(id, nextToken);
+    if (typeof obj._stateToken === 'string') {
+      const id =
+        obj.sessionId ?? obj.gameId ?? obj.state?.sessionId ?? obj.state?.gameId ?? stateId;
+      saveToken(id, obj._stateToken);
+      delete obj._stateToken;
+    }
   }
 
   return data as T;
@@ -171,7 +188,11 @@ export const api = {
     ),
 
   getChessIntentHint: (id: string) =>
-    request<ChessThreatHint>(`/api/chess/games/${id}/intent-hint`, undefined, id),
+    request<ChessThreatHint>(
+      `/api/chess/games/${id}/intent-hint`,
+      { method: 'POST' },
+      id
+    ),
 
   guessChessArchetype: (id: string, archetype: ChessArchetypeId) =>
     request<{ result: { correct: boolean; actual: ChessArchetypeId }; state: ChessGameState }>(

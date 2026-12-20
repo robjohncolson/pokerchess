@@ -7,12 +7,8 @@ import { profileRouter } from './routes/profile.js';
 
 export const app = express();
 
-app.use(
-  cors({
-    exposedHeaders: ['x-pokerchess-state'],
-  })
-);
-app.use(express.json());
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/health', healthRouter);
 app.use('/api/poker', pokerRouter);

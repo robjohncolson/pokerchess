@@ -72,6 +72,26 @@ interface ChessGameSnapshot {
 }
 
 function serializeChessGame(game: InternalChessGame): ChessGameSnapshot {
+  const total = game.moveHistory.length;
+  const keepRichFrom = Math.max(0, total - 16);
+  const compactHistory: ChessMoveRecord[] = game.moveHistory.map((m, idx) => ({
+    moveNumber: m.moveNumber,
+    color: m.color,
+    san: m.san,
+    uci: m.uci,
+    fen: '',
+    evalCp: m.evalCp,
+    source: m.source,
+    ...(idx >= keepRichFrom
+      ? {
+          tableTalk: m.tableTalk,
+          hiddenIntent: m.hiddenIntent,
+          psychologicalRead: m.psychologicalRead,
+          tags: m.tags,
+        }
+      : {}),
+  }));
+
   return {
     gameId: game.gameId,
     fen: game.chess.fen(),
@@ -82,7 +102,7 @@ function serializeChessGame(game: InternalChessGame): ChessGameSnapshot {
     guessCorrect: game.guessCorrect,
     engine: game.engine,
     opponentName: game.opponentName,
-    moveHistory: game.moveHistory,
+    moveHistory: compactHistory,
     lastMove: game.lastMove,
     opponentTableTalk: game.opponentTableTalk,
     opponentTableTalkEngine: game.opponentTableTalkEngine,
@@ -120,7 +140,8 @@ function resolveGame(req: Request): InternalChessGame | null {
   const cached = games.get(id);
   if (cached) return cached;
 
-  const token = req.header(STATE_HEADER);
+  const bodyToken = (req.body as { _stateToken?: string } | undefined)?._stateToken;
+  const token = bodyToken ?? req.header(STATE_HEADER);
   const snapshot = decryptState<ChessGameSnapshot>(token);
   if (snapshot && snapshot.gameId === id) {
     const hydrated = deserializeChessGame(snapshot);
@@ -136,8 +157,12 @@ function sendGameState(
   status: number,
   body: unknown
 ) {
-  res.setHeader(STATE_HEADER, encryptState(serializeChessGame(game)));
-  res.status(status).json(body);
+  const _stateToken = encryptState(serializeChessGame(game));
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    res.status(status).json({ ...(body as Record<string, unknown>), _stateToken });
+  } else {
+    res.status(status).json(body);
+  }
 }
 
 function getGameStatus(chess: Chess, heroColor: 'w' | 'b'): {
@@ -377,13 +402,16 @@ chessRouter.post('/games/:id/move', async (req, res) => {
   }
 });
 
-chessRouter.get('/games/:id/intent-hint', (req, res) => {
+const handleIntentHint = (req: Request, res: Response) => {
   const game = resolveGame(req);
   if (!game) return res.status(404).json({ error: 'Chess game not found.' });
   recordChessIntentHint();
   const hint = detectOpponentThreats(game.chess.fen());
   res.json(hint);
-});
+};
+
+chessRouter.get('/games/:id/intent-hint', handleIntentHint);
+chessRouter.post('/games/:id/intent-hint', handleIntentHint);
 
 chessRouter.post('/games/:id/guess-archetype', (req, res) => {
   const game = resolveGame(req);

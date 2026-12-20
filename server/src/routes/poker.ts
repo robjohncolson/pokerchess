@@ -15,7 +15,8 @@ function resolveSession(req: Request): PokerTableSession | null {
   const cached = sessions.get(id);
   if (cached) return cached;
 
-  const token = req.header(STATE_HEADER);
+  const bodyToken = (req.body as { _stateToken?: string } | undefined)?._stateToken;
+  const token = bodyToken ?? req.header(STATE_HEADER);
   const snapshot = decryptState<PokerSessionSnapshot>(token);
   if (snapshot && snapshot.sessionId === id) {
     const hydrated = PokerTableSession.deserialize(snapshot);
@@ -31,8 +32,12 @@ function sendSessionState(
   status: number,
   body: unknown
 ) {
-  res.setHeader(STATE_HEADER, encryptState(session.serialize()));
-  res.status(status).json(body);
+  const _stateToken = encryptState(session.serialize());
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    res.status(status).json({ ...(body as Record<string, unknown>), _stateToken });
+  } else {
+    res.status(status).json(body);
+  }
 }
 
 pokerRouter.post('/sessions', async (req, res) => {
