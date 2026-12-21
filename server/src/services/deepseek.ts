@@ -172,16 +172,18 @@ export function enforceAllInGuardrail(
   tableTalk?: string;
   internalRead: string;
 } {
+  if (!ctx.facingAllIn) return decision;
+
+  // Anti-cowardice: do not fold profitable calls or shove-spam punishments
   if (
-    ctx.facingAllIn &&
     decision.action === 'fold' &&
     ctx.legal.canCall &&
     (ctx.mathAnchor.baselineAction === 'call' || ctx.mathAnchor.baselineAction === 'all_in')
   ) {
-    const clearValueCall = ctx.mathAnchor.equityPct >= ctx.legal.potOddsPct + 6;
+    const clearValueCall = ctx.mathAnchor.equityPct >= ctx.legal.potOddsPct + 3;
     const spamPunishCall =
       Boolean(ctx.heroShoveProfile?.isShoveSpamming) &&
-      ctx.mathAnchor.equityPct >= ctx.legal.potOddsPct - 6;
+      ctx.mathAnchor.equityPct >= ctx.legal.potOddsPct - 1;
     if (clearValueCall || spamPunishCall) {
       return {
         ...decision,
@@ -194,6 +196,23 @@ export function enforceAllInGuardrail(
       };
     }
   }
+
+  // Anti-spew: do not donate stacks with hopeless trash (e.g., 32o/72o)
+  if (
+    (decision.action === 'call' || decision.action === 'all_in') &&
+    ctx.legal.canFold &&
+    ctx.mathAnchor.baselineAction === 'fold' &&
+    ctx.mathAnchor.equityPct <= ctx.legal.potOddsPct - 7
+  ) {
+    return {
+      ...decision,
+      action: 'fold',
+      raiseTo: undefined,
+      tableTalk: 'Too weak to call it off — I’ll wait for a better spot.',
+      internalRead: `${decision.internalRead} [Anti-spew guardrail: folded at ${ctx.mathAnchor.equityPct}% eq vs ${ctx.legal.potOddsPct}% pot odds]`,
+    };
+  }
+
   return decision;
 }
 
@@ -267,7 +286,8 @@ export async function getDeepSeekPokerDecision(
 Interpersonal trait: ${meta.interpersonalTrait}
 You are grounded by a local math anchor (hand equity & baseline action). You may deviate creatively for bluffs, traps, or ego-driven plays that stay true to your archetype and tilt level.
 Never blindly fold to an all-in out of fear. Always compare mathAnchor.equityPct against legalActions.potOddsPct and read heroShoveProfile + recentHandSummaries.
-If heroShoveProfile.suspicionLevel is "elevated" or "maniac", the human is spamming all-ins to steal pots — punish them by calling down wide whenever mathAnchor.baselineAction is "call" or "all_in" (pairs, Aces, strong broadways, draws), and call out repeated shoves naturally in tableTalk when you snap-call!
+Against a shove-spammer, call profitably whenever your true equity is ~50%+ (any pair, any Ace, strong Kings/Queens/Jacks) — and still fold sub-42% trash like 72o or 32o so you punish their shoves instead of donating chips.
+Call out repeated shoves naturally in tableTalk when you snap-call!
 Keep tableTalk natural, punchy (max 1 short sentence, optional), and never reveal your exact cards.
 Respond strictly as JSON:
 {"action":"fold|check|call|bet|raise|all_in","raiseTo":number_or_null,"tableTalk":"string","internalRead":"short hidden thought"}`;

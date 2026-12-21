@@ -171,5 +171,31 @@ describe('deepseek hybrid service validation & offline fallback', () => {
       }
     );
     expect(airFold.action).toBe('fold');
+
+    // Anti-spew: override reckless call with hopeless trash (32o ~32% vs 49% pot odds)
+    const spewOverride = enforceAllInGuardrail(
+      { action: 'call', internalRead: 'I feel like gambling with 32o.' },
+      {
+        facingAllIn: true,
+        legal,
+        heroShoveProfile: {
+          handsObserved: 4,
+          allInHands: 4,
+          allInPct: 100,
+          consecutiveAllIns: 4,
+          isShoveSpamming: true,
+          suspicionLevel: 'maniac',
+        },
+        mathAnchor: {
+          handName: 'High Card',
+          equityPct: 32,
+          draws: [],
+          boardTexture: 'preflop',
+          baselineAction: 'fold',
+        },
+      }
+    );
+    expect(spewOverride.action).toBe('fold');
+    expect(spewOverride.internalRead).toContain('Anti-spew guardrail');
   });
 });

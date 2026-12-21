@@ -284,4 +284,130 @@ describe('poker table state machine & physical deck mode', () => {
       expect(afterHand2.recentHandSummaries).toHaveLength(2);
     }
   });
+
+  it('calls ATo/K7o and folds 32o/72o vs maniac preflop shoves, and defends premiums 4-way', () => {
+    const maniacProfile = {
+      handsObserved: 3,
+      allInHands: 3,
+      allInPct: 100,
+      consecutiveAllIns: 3,
+      isShoveSpamming: true,
+      suspicionLevel: 'maniac' as const,
+    };
+    const legal = {
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      callAmount: 980,
+      canBet: false,
+      canRaise: false,
+      minRaiseTo: 1000,
+      maxBetTo: 1000,
+      potOddsPct: 49,
+      spr: 0,
+    };
+
+    for (const arch of POKER_ARCHETYPE_LIST) {
+      for (const goodHand of [
+        ['As', 'Td'],
+        ['Ks', '7d'],
+      ] as CardCode[][]) {
+        const dec = decideAlgorithmicPokerAction({
+          archetype: arch,
+          tiltLevel: 15,
+          holeCards: goodHand,
+          board: [],
+          street: 'preflop',
+          pot: 1020,
+          currentBet: 1000,
+          betThisStreet: 20,
+          stack: 980,
+          bigBlind: 20,
+          numActiveOpponents: 1,
+          inPosition: false,
+          facingRaise: true,
+          isPreflopAggressor: false,
+          legal,
+          facingAllIn: true,
+          heroShoveProfile: maniacProfile,
+        });
+        expect(dec.action).toBe('call');
+      }
+
+      for (const trashHand of [
+        ['3s', '2d'],
+        ['7s', '2d'],
+      ] as CardCode[][]) {
+        const dec = decideAlgorithmicPokerAction({
+          archetype: arch,
+          tiltLevel: 15,
+          holeCards: trashHand,
+          board: [],
+          street: 'preflop',
+          pot: 1020,
+          currentBet: 1000,
+          betThisStreet: 20,
+          stack: 980,
+          bigBlind: 20,
+          numActiveOpponents: 1,
+          inPosition: false,
+          facingRaise: true,
+          isPreflopAggressor: false,
+          legal,
+          facingAllIn: true,
+          heroShoveProfile: maniacProfile,
+        });
+        expect(dec.action).toBe('fold');
+      }
+
+      // 4-player table facing a single shove: premiums still call cleanly
+      for (const premium of [
+        ['As', 'Ad'],
+        ['Ks', 'Kh'],
+        ['Qs', 'Qh'],
+        ['As', 'Kd'],
+      ] as CardCode[][]) {
+        const dec = decideAlgorithmicPokerAction({
+          archetype: arch,
+          tiltLevel: 10,
+          holeCards: premium,
+          board: [],
+          street: 'preflop',
+          pot: 1030,
+          currentBet: 1000,
+          betThisStreet: 20,
+          stack: 980,
+          bigBlind: 20,
+          numActiveOpponents: 3,
+          allInOpponents: 1,
+          playersBehind: 2,
+          inPosition: false,
+          facingRaise: true,
+          isPreflopAggressor: false,
+          legal,
+          facingAllIn: true,
+        });
+        expect(dec.action).toBe('call');
+      }
+    }
+  });
+
+  it('does not reset heroConsecutiveAllIns when AI open-folds before Hero acts', async () => {
+    const session = new PokerTableSession({
+      dealMode: 'digital',
+      numPlayers: 2,
+      engine: 'algorithm',
+      archetypes: ['nit'],
+    });
+    await session.submitHeroAction('all_in');
+    const afterShove = session.serialize();
+    expect(afterShove.heroConsecutiveAllIns).toBe(1);
+
+    // Next hand: Nit may open-fold before Hero gets to act; streak must not drop to 0
+    await session.startNewHand();
+    const st = session.getPublicState();
+    if (st.phase === 'showdown' && st.actionSeat === null) {
+      expect(session.serialize().heroConsecutiveAllIns).toBe(1);
+    }
+  });
 });

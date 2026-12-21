@@ -152,6 +152,8 @@ export class PokerTableSession {
   private heroAllInHandsCount = 0;
   private heroConsecutiveAllIns = 0;
   private heroAllInThisHand = false;
+  private heroActedHandsCount = 0;
+  private heroActedThisHand = false;
   private recentHandSummaries: string[] = [];
   private internalNotes: string[] = [];
 
@@ -318,6 +320,7 @@ export class PokerTableSession {
     this.heroBetsAndRaises = 0;
     this.heroCalls = 0;
     this.heroAllInThisHand = false;
+    this.heroActedThisHand = false;
 
     // Post blinds
     this.postBlind(this.getSbSeat(), this.smallBlind, `SB $${this.smallBlind}`);
@@ -529,6 +532,7 @@ export class PokerTableSession {
     }
 
     const legal = this.getLegalActions(0);
+    this.heroActedThisHand = true;
     if (this.street === 'preflop' && (action === 'call' || action === 'bet' || action === 'raise' || action === 'all_in')) {
       this.heroVpipThisHand = true;
     }
@@ -695,8 +699,8 @@ export class PokerTableSession {
   }
 
   private getHeroShoveProfile(): HeroShoveProfile {
-    const completedHands = this.players[0]?.hud.handsPlayed ?? 0;
-    const handsObserved = completedHands + (this.heroAllInThisHand ? 1 : 0);
+    const completedActedHands = this.heroActedHandsCount;
+    const handsObserved = completedActedHands + (this.heroAllInThisHand ? 1 : 0);
     const allInHands = this.heroAllInHandsCount + (this.heroAllInThisHand ? 1 : 0);
     const consecutiveAllIns = this.heroAllInThisHand
       ? this.heroConsecutiveAllIns + 1
@@ -820,6 +824,23 @@ export class PokerTableSession {
       const numActiveOpponents = this.players.filter((o) => o.seatIndex !== seat && !o.folded).length;
       const inPosition = seat === this.dealerSeat;
       const heroShoveProfile = this.getHeroShoveProfile();
+      const allInOpponents = Math.max(
+        1,
+        this.players.filter(
+          (o) =>
+            o.seatIndex !== seat &&
+            !o.folded &&
+            (o.allIn || o.betThisStreet >= this.currentBet)
+        ).length
+      );
+      const playersBehind = this.players.filter(
+        (o) =>
+          o.seatIndex !== seat &&
+          !o.folded &&
+          !o.allIn &&
+          o.stack > 0 &&
+          (!o.actedThisStreet || o.betThisStreet < this.currentBet)
+      ).length;
       const facingAllIn =
         legal.callAmount > 0 &&
         (legal.callAmount >= p.stack * 0.65 ||
@@ -850,6 +871,8 @@ export class PokerTableSession {
         heroHud: toPublicHud(this.players[0].hud),
         facingAllIn,
         heroShoveProfile,
+        allInOpponents,
+        playersBehind,
       });
 
       let chosenAction = baseline.action;
@@ -965,11 +988,14 @@ export class PokerTableSession {
       }
     }
 
-    if (this.heroAllInThisHand) {
-      this.heroAllInHandsCount++;
-      this.heroConsecutiveAllIns++;
-    } else {
-      this.heroConsecutiveAllIns = 0;
+    if (this.heroActedThisHand) {
+      this.heroActedHandsCount++;
+      if (this.heroAllInThisHand) {
+        this.heroAllInHandsCount++;
+        this.heroConsecutiveAllIns++;
+      } else {
+        this.heroConsecutiveAllIns = 0;
+      }
     }
     this.recentHandSummaries.push(
       `Hand #${this.handNumber}: Hero ${
@@ -1279,6 +1305,8 @@ export class PokerTableSession {
       heroAllInHandsCount: this.heroAllInHandsCount,
       heroConsecutiveAllIns: this.heroConsecutiveAllIns,
       heroAllInThisHand: this.heroAllInThisHand,
+      heroActedHandsCount: this.heroActedHandsCount,
+      heroActedThisHand: this.heroActedThisHand,
       recentHandSummaries: [...this.recentHandSummaries],
       internalNotes: [...this.internalNotes],
     };
@@ -1326,6 +1354,9 @@ export class PokerTableSession {
       heroAllInHandsCount: snapshot.heroAllInHandsCount ?? 0,
       heroConsecutiveAllIns: snapshot.heroConsecutiveAllIns ?? 0,
       heroAllInThisHand: snapshot.heroAllInThisHand ?? false,
+      heroActedHandsCount:
+        snapshot.heroActedHandsCount ?? snapshot.players[0]?.hud.handsPlayed ?? 0,
+      heroActedThisHand: snapshot.heroActedThisHand ?? false,
       recentHandSummaries: [...(snapshot.recentHandSummaries ?? [])],
       internalNotes: [...snapshot.internalNotes],
     });
@@ -1369,6 +1400,8 @@ export interface PokerSessionSnapshot {
   heroAllInHandsCount?: number;
   heroConsecutiveAllIns?: number;
   heroAllInThisHand?: boolean;
+  heroActedHandsCount?: number;
+  heroActedThisHand?: boolean;
   recentHandSummaries?: string[];
   internalNotes: string[];
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeDrawsAndTexture, evaluateHand } from '../src/engines/poker/evaluator';
+import { estimateEquity, preflopHuEquity } from '../src/engines/poker/equity';
 import { parseCardInput } from '../src/engines/poker/deck';
 
 describe('poker deck parser & evaluator', () => {
@@ -63,5 +64,32 @@ describe('poker deck parser & evaluator', () => {
 
     const oesdReport = analyzeDrawsAndTexture(['9s', '8d'], ['7c', '6h', '2s']);
     expect(oesdReport.hasOesd).toBe(true);
+  });
+
+  it('computes accurate 169-hand preflop HU equity and Plackett-Luce multi-way scaling', () => {
+    const aa = preflopHuEquity(['As', 'Ad']);
+    const kk = preflopHuEquity(['Ks', 'Kh']);
+    const ako = preflopHuEquity(['As', 'Kd']);
+    const ato = preflopHuEquity(['As', 'Td']);
+    const k7o = preflopHuEquity(['Ks', '7d']);
+    const q7o = preflopHuEquity(['Qs', '7d']);
+    const h72o = preflopHuEquity(['7s', '2d']);
+    const h32o = preflopHuEquity(['3s', '2d']);
+
+    expect(aa).toBeGreaterThan(kk);
+    expect(kk).toBeGreaterThan(ako);
+    expect(ako).toBeGreaterThan(ato);
+    expect(ato).toBeGreaterThan(k7o);
+    expect(k7o).toBeGreaterThan(q7o);
+    expect(q7o).toBeGreaterThan(h72o);
+    expect(h72o).toBeGreaterThan(h32o);
+
+    expect(ato).toBeGreaterThanOrEqual(0.6);
+    expect(k7o).toBeGreaterThanOrEqual(0.54);
+    expect(h32o).toBeLessThanOrEqual(0.34);
+
+    expect(estimateEquity(['As', 'Ad'], [], 1, 0)).toBeGreaterThan(
+      estimateEquity(['As', 'Ad'], [], 3, 0)
+    );
   });
 });
