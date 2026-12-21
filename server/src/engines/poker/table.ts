@@ -19,7 +19,7 @@ import type {
   PotBreakdown,
   ShowdownResult,
 } from '../../../../shared/types.js';
-import { decideAlgorithmicPokerAction } from './bot.js';
+import { decideAlgorithmicPokerAction, type HeroShoveProfile } from './bot.js';
 import {
   remapCollidingCard,
   remainingDeck,
@@ -149,6 +149,10 @@ export class PokerTableSession {
   private heroPfrThisHand = false;
   private heroBetsAndRaises = 0;
   private heroCalls = 0;
+  private heroAllInHandsCount = 0;
+  private heroConsecutiveAllIns = 0;
+  private heroAllInThisHand = false;
+  private recentHandSummaries: string[] = [];
   private internalNotes: string[] = [];
 
   constructor(opts: CreatePokerSessionOptions) {
@@ -313,6 +317,7 @@ export class PokerTableSession {
     this.heroPfrThisHand = false;
     this.heroBetsAndRaises = 0;
     this.heroCalls = 0;
+    this.heroAllInThisHand = false;
 
     // Post blinds
     this.postBlind(this.getSbSeat(), this.smallBlind, `SB $${this.smallBlind}`);
@@ -659,17 +664,59 @@ export class PokerTableSession {
       this.internalNotes.push(`[${this.street} ${p.name}] ${internalRead}`);
     }
 
-    // Small tilt bump when a tilter faces a raise from Hero
+    if (
+      seatIndex === 0 &&
+      (resolvedAction === 'all_in' ||
+        ((resolvedAction === 'bet' || resolvedAction === 'raise') &&
+          deltaChips >= this.bigBlind * 15 &&
+          deltaChips >= Math.max(this.pot * 2, this.bigBlind * 15)))
+    ) {
+      this.heroAllInThisHand = true;
+    }
+
+    // Tilt bump when Hero raises or repeatedly shoves all-in
     if (
       source === 'hero' &&
       (resolvedAction === 'raise' || resolvedAction === 'all_in' || resolvedAction === 'bet')
     ) {
       for (const other of this.players) {
-        if (!other.isHero && other.archetype === 'tilter' && !other.folded) {
-          other.tiltLevel = Math.min(100, other.tiltLevel + 7);
+        if (!other.isHero && !other.folded) {
+          if (this.heroAllInThisHand && this.heroConsecutiveAllIns >= 1) {
+            other.tiltLevel = Math.min(
+              100,
+              other.tiltLevel + (other.archetype === 'tilter' ? 12 : 6)
+            );
+          } else if (other.archetype === 'tilter') {
+            other.tiltLevel = Math.min(100, other.tiltLevel + 7);
+          }
         }
       }
     }
+  }
+
+  private getHeroShoveProfile(): HeroShoveProfile {
+    const completedHands = this.players[0]?.hud.handsPlayed ?? 0;
+    const handsObserved = completedHands + (this.heroAllInThisHand ? 1 : 0);
+    const allInHands = this.heroAllInHandsCount + (this.heroAllInThisHand ? 1 : 0);
+    const consecutiveAllIns = this.heroAllInThisHand
+      ? this.heroConsecutiveAllIns + 1
+      : this.heroConsecutiveAllIns;
+    const allInPct = handsObserved > 0 ? Math.round((allInHands / handsObserved) * 100) : 0;
+    const suspicionLevel: HeroShoveProfile['suspicionLevel'] =
+      consecutiveAllIns >= 3 || (handsObserved >= 3 && allInPct >= 55)
+        ? 'maniac'
+        : consecutiveAllIns >= 2 || (handsObserved >= 2 && allInPct >= 35)
+        ? 'elevated'
+        : 'none';
+    const isShoveSpamming = suspicionLevel !== 'none';
+    return {
+      handsObserved,
+      allInHands,
+      allInPct,
+      consecutiveAllIns,
+      isShoveSpamming,
+      suspicionLevel,
+    };
   }
 
   private isBettingRoundComplete(): boolean {
@@ -772,6 +819,17 @@ export class PokerTableSession {
       const legal = this.getLegalActions(seat);
       const numActiveOpponents = this.players.filter((o) => o.seatIndex !== seat && !o.folded).length;
       const inPosition = seat === this.dealerSeat;
+      const heroShoveProfile = this.getHeroShoveProfile();
+      const facingAllIn =
+        legal.callAmount > 0 &&
+        (legal.callAmount >= p.stack * 0.65 ||
+          this.players.some(
+            (o) =>
+              o.seatIndex !== seat &&
+              !o.folded &&
+              o.allIn &&
+              o.betThisStreet >= this.currentBet
+          ));
 
       const baseline = decideAlgorithmicPokerAction({
         archetype: p.archetype,
@@ -790,6 +848,8 @@ export class PokerTableSession {
         isPreflopAggressor: this.preflopAggressorSeat === seat,
         legal,
         heroHud: toPublicHud(this.players[0].hud),
+        facingAllIn,
+        heroShoveProfile,
       });
 
       let chosenAction = baseline.action;
@@ -812,6 +872,9 @@ export class PokerTableSession {
           legal,
           heroHud: toPublicHud(this.players[0].hud),
           recentActions: this.actionLog.slice(-6).map((a) => `${a.street}:${a.actorName} ${a.action} ${a.amount}`),
+          facingAllIn,
+          heroShoveProfile,
+          recentHandSummaries: this.recentHandSummaries.slice(-5),
           mathAnchor: {
             handName: baseline.handName,
             equityPct: Math.round(baseline.equity * 100),
@@ -900,6 +963,21 @@ export class PokerTableSession {
           p.tiltLevel = Math.max(5, p.tiltLevel - 6);
         }
       }
+    }
+
+    if (this.heroAllInThisHand) {
+      this.heroAllInHandsCount++;
+      this.heroConsecutiveAllIns++;
+    } else {
+      this.heroConsecutiveAllIns = 0;
+    }
+    this.recentHandSummaries.push(
+      `Hand #${this.handNumber}: Hero ${
+        this.heroAllInThisHand ? 'shoved ALL-IN' : this.heroPfrThisHand ? 'raised' : 'played'
+      }, ${heroWon ? 'Hero won' : 'AI won'} (${this.showdown?.winners[0]?.handName ?? 'done'}).`
+    );
+    if (this.recentHandSummaries.length > 6) {
+      this.recentHandSummaries = this.recentHandSummaries.slice(-6);
     }
 
     const netHero = this.players[0].stack - this.heroStartStackThisHand;
@@ -1198,6 +1276,10 @@ export class PokerTableSession {
       heroPfrThisHand: this.heroPfrThisHand,
       heroBetsAndRaises: this.heroBetsAndRaises,
       heroCalls: this.heroCalls,
+      heroAllInHandsCount: this.heroAllInHandsCount,
+      heroConsecutiveAllIns: this.heroConsecutiveAllIns,
+      heroAllInThisHand: this.heroAllInThisHand,
+      recentHandSummaries: [...this.recentHandSummaries],
       internalNotes: [...this.internalNotes],
     };
   }
@@ -1241,6 +1323,10 @@ export class PokerTableSession {
       heroPfrThisHand: snapshot.heroPfrThisHand,
       heroBetsAndRaises: snapshot.heroBetsAndRaises,
       heroCalls: snapshot.heroCalls,
+      heroAllInHandsCount: snapshot.heroAllInHandsCount ?? 0,
+      heroConsecutiveAllIns: snapshot.heroConsecutiveAllIns ?? 0,
+      heroAllInThisHand: snapshot.heroAllInThisHand ?? false,
+      recentHandSummaries: [...(snapshot.recentHandSummaries ?? [])],
       internalNotes: [...snapshot.internalNotes],
     });
     return instance;
@@ -1280,6 +1366,10 @@ export interface PokerSessionSnapshot {
   heroPfrThisHand: boolean;
   heroBetsAndRaises: number;
   heroCalls: number;
+  heroAllInHandsCount?: number;
+  heroConsecutiveAllIns?: number;
+  heroAllInThisHand?: boolean;
+  recentHandSummaries?: string[];
   internalNotes: string[];
 }
 

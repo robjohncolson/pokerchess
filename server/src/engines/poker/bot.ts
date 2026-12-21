@@ -9,6 +9,15 @@ import type {
 import { analyzeDrawsAndTexture, evaluateHand, preflopStrength } from './evaluator.js';
 import { estimateEquity } from './equity.js';
 
+export interface HeroShoveProfile {
+  handsObserved: number;
+  allInHands: number;
+  allInPct: number;
+  consecutiveAllIns: number;
+  isShoveSpamming: boolean;
+  suspicionLevel: 'none' | 'elevated' | 'maniac';
+}
+
 export interface PokerBotContext {
   archetype: PokerArchetypeId;
   tiltLevel: number; // 0..100
@@ -26,6 +35,8 @@ export interface PokerBotContext {
   isPreflopAggressor: boolean;
   legal: LegalPokerActions;
   heroHud?: OpponentHudStats;
+  facingAllIn?: boolean;
+  heroShoveProfile?: HeroShoveProfile;
 }
 
 export interface PokerBotDecision {
@@ -81,6 +92,10 @@ export function decideAlgorithmicPokerAction(ctx: PokerBotContext): PokerBotDeci
   const potOdds = legal.callAmount > 0 ? legal.callAmount / Math.max(1, pot + legal.callAmount) : 0;
   const effectiveTilt = archetype === 'tilter' ? tiltLevel : Math.min(20, tiltLevel * 0.35);
   const tilted = effectiveTilt >= 45;
+  const facingAllIn = Boolean(
+    ctx.facingAllIn || (legal.callAmount > 0 && legal.callAmount >= ctx.stack * 0.65)
+  );
+  const suspicion = ctx.heroShoveProfile?.suspicionLevel ?? 'none';
 
   // Dynamic Hero read adjustments
   const heroFoldsLots = (heroHud?.handsPlayed ?? 0) >= 4 && (heroHud?.foldToBetPct ?? 50) >= 60;
@@ -116,7 +131,59 @@ export function decideAlgorithmicPokerAction(ctx: PokerBotContext): PokerBotDeci
     }
   };
 
-  if (street === 'preflop') {
+  if (street === 'preflop' && facingAllIn && legal.canCall) {
+    let callThreshold: number;
+    switch (archetype) {
+      case 'nit':
+        callThreshold = 0.54;
+        break;
+      case 'trapper':
+        callThreshold = 0.48;
+        break;
+      case 'tilter':
+        callThreshold = tilted ? 0.32 : 0.48;
+        break;
+      case 'bully':
+        callThreshold = 0.44;
+        break;
+      case 'calling_station':
+        callThreshold = 0.34;
+        break;
+    }
+
+    if (suspicion === 'elevated') {
+      callThreshold = Math.max(archetype === 'nit' ? 0.4 : 0.24, callThreshold - 0.14);
+    } else if (suspicion === 'maniac') {
+      callThreshold = Math.max(archetype === 'nit' ? 0.32 : 0.2, callThreshold - 0.2);
+    }
+    if (potOdds <= 0.33) {
+      callThreshold = Math.max(0.18, callThreshold - 0.1);
+    }
+
+    const eqEdge = suspicion === 'maniac' ? -0.03 : suspicion === 'elevated' ? 0.01 : 0.06;
+    if (pfStr >= callThreshold || equity >= potOdds + eqEdge) {
+      action = 'call';
+      internalRead =
+        suspicion !== 'none'
+          ? `Hero is shoving repeatedly (${suspicion}); calling wide to punish with ${evalInfo.description} (~${Math.round(equity * 100)}% eq).`
+          : `Calling preflop all-in with ${evalInfo.description} (~${Math.round(equity * 100)}% eq vs ${Math.round(potOdds * 100)}% pot odds).`;
+      tableTalk =
+        suspicion !== 'none'
+          ? pickLine(
+              [
+                'All-in again? I’m calling you down.',
+                'You can’t shove every hand and expect folds.',
+                'Enough shoving — I call.',
+              ],
+              0.75
+            )
+          : pickLine(['Let’s race then.', 'I have to call that here.', 'Alright, let’s see them.'], 0.35);
+    } else {
+      action = 'fold';
+      internalRead = `Folding weak holding (${evalInfo.description}) to preflop all-in (below ${Math.round(callThreshold * 100)}% threshold).`;
+      tableTalk = pickLine(['Take it this time.', 'Not enough to call it off.'], 0.25);
+    }
+  } else if (street === 'preflop') {
     const facingOpen = legal.callAmount > bigBlind;
     const isUnopened = legal.canCheck || currentBet <= bigBlind;
 
@@ -222,6 +289,60 @@ export function decideAlgorithmicPokerAction(ctx: PokerBotContext): PokerBotDeci
         }
         break;
       }
+    }
+  } else if (facingAllIn && legal.canCall) {
+    let requiredEquity: number;
+    switch (archetype) {
+      case 'nit':
+        requiredEquity = potOdds + 0.06;
+        break;
+      case 'trapper':
+        requiredEquity = potOdds + 0.01;
+        break;
+      case 'bully':
+        requiredEquity = potOdds - 0.01;
+        break;
+      case 'tilter':
+        requiredEquity = tilted ? potOdds - 0.1 : potOdds + 0.01;
+        break;
+      case 'calling_station':
+        requiredEquity = potOdds - 0.1;
+        break;
+    }
+
+    if (suspicion === 'elevated') requiredEquity -= 0.08;
+    else if (suspicion === 'maniac') requiredEquity -= 0.14;
+    requiredEquity = Math.max(0.24, Math.min(0.62, requiredEquity));
+
+    const pairCatch =
+      evalInfo.category >= 1 &&
+      (suspicion === 'maniac' ||
+        (suspicion === 'elevated' && equity >= 0.42) ||
+        archetype === 'calling_station');
+    const strongDrawCatch =
+      hasDraw && equity >= potOdds - (suspicion !== 'none' ? 0.08 : 0.03);
+
+    if (equity >= requiredEquity || pairCatch || strongDrawCatch) {
+      action = 'call';
+      internalRead =
+        suspicion !== 'none'
+          ? `Calling postflop all-in against shove-spam (${suspicion}) with ${evalInfo.description} (~${Math.round(equity * 100)}% eq).`
+          : `Calling postflop all-in with ${evalInfo.description} (~${Math.round(equity * 100)}% eq vs ${Math.round(potOdds * 100)}% pot odds).`;
+      tableTalk =
+        suspicion !== 'none'
+          ? pickLine(
+              [
+                'All-in again? I’m calling you down.',
+                'Can’t push me off every hand — call.',
+                'I’ve seen this shove before. Call.',
+              ],
+              0.75
+            )
+          : pickLine(['Too much equity to fold — call.', 'Alright, show me.'], 0.35);
+    } else {
+      action = 'fold';
+      internalRead = `Folding ${evalInfo.description} (~${Math.round(equity * 100)}% eq) to postflop all-in (needed ~${Math.round(requiredEquity * 100)}%).`;
+      tableTalk = pickLine(['Too steep for me here.', 'Good shove, you got it.'], 0.25);
     }
   } else {
     // Postflop logic

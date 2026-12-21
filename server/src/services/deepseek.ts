@@ -13,6 +13,7 @@ import type {
   ShowdownResult,
 } from '../../../shared/types.js';
 import { getConfig } from '../config.js';
+import type { HeroShoveProfile } from '../engines/poker/bot.js';
 
 function stripCodeFences(raw: string): string {
   const trimmed = raw.trim();
@@ -144,6 +145,9 @@ export interface DeepSeekPokerContext {
   legal: LegalPokerActions;
   heroHud: OpponentHudStats;
   recentActions: string[];
+  facingAllIn?: boolean;
+  heroShoveProfile?: HeroShoveProfile;
+  recentHandSummaries?: string[];
   mathAnchor: {
     handName: string;
     equityPct: number;
@@ -152,6 +156,45 @@ export interface DeepSeekPokerContext {
     baselineAction: PokerActionType;
     baselineRaiseTo?: number;
   };
+}
+
+export function enforceAllInGuardrail(
+  decision: {
+    action: PokerActionType;
+    raiseTo?: number;
+    tableTalk?: string;
+    internalRead: string;
+  },
+  ctx: Pick<DeepSeekPokerContext, 'facingAllIn' | 'legal' | 'mathAnchor' | 'heroShoveProfile'>
+): {
+  action: PokerActionType;
+  raiseTo?: number;
+  tableTalk?: string;
+  internalRead: string;
+} {
+  if (
+    ctx.facingAllIn &&
+    decision.action === 'fold' &&
+    ctx.legal.canCall &&
+    (ctx.mathAnchor.baselineAction === 'call' || ctx.mathAnchor.baselineAction === 'all_in')
+  ) {
+    const clearValueCall = ctx.mathAnchor.equityPct >= ctx.legal.potOddsPct + 6;
+    const spamPunishCall =
+      Boolean(ctx.heroShoveProfile?.isShoveSpamming) &&
+      ctx.mathAnchor.equityPct >= ctx.legal.potOddsPct - 6;
+    if (clearValueCall || spamPunishCall) {
+      return {
+        ...decision,
+        action: 'call',
+        raiseTo: undefined,
+        tableTalk: ctx.heroShoveProfile?.isShoveSpamming
+          ? 'All-in again? I’m calling you down.'
+          : decision.tableTalk || 'Too much equity to fold — I call.',
+        internalRead: `${decision.internalRead} [Math guardrail: called shove at ${ctx.mathAnchor.equityPct}% eq vs ${ctx.legal.potOddsPct}% pot odds]`,
+      };
+    }
+  }
+  return decision;
 }
 
 export function validatePokerDecision(
@@ -223,6 +266,8 @@ export async function getDeepSeekPokerDecision(
   const systemPrompt = `You are playing No-Limit Texas Hold'em as "${ctx.opponentName}", archetype "${meta.name}" (${meta.alias}).
 Interpersonal trait: ${meta.interpersonalTrait}
 You are grounded by a local math anchor (hand equity & baseline action). You may deviate creatively for bluffs, traps, or ego-driven plays that stay true to your archetype and tilt level.
+Never blindly fold to an all-in out of fear. Always compare mathAnchor.equityPct against legalActions.potOddsPct and read heroShoveProfile + recentHandSummaries.
+If heroShoveProfile.suspicionLevel is "elevated" or "maniac", the human is spamming all-ins to steal pots — punish them by calling down wide whenever mathAnchor.baselineAction is "call" or "all_in" (pairs, Aces, strong broadways, draws), and call out repeated shoves naturally in tableTalk when you snap-call!
 Keep tableTalk natural, punchy (max 1 short sentence, optional), and never reveal your exact cards.
 Respond strictly as JSON:
 {"action":"fold|check|call|bet|raise|all_in","raiseTo":number_or_null,"tableTalk":"string","internalRead":"short hidden thought"}`;
@@ -235,6 +280,9 @@ Respond strictly as JSON:
     pot: ctx.pot,
     yourStack: ctx.stack,
     tiltLevel: ctx.tiltLevel,
+    facingAllIn: Boolean(ctx.facingAllIn),
+    heroShoveProfile: ctx.heroShoveProfile ?? null,
+    recentHandSummaries: ctx.recentHandSummaries ?? [],
     legalActions: ctx.legal,
     mathAnchor: ctx.mathAnchor,
     heroHud: ctx.heroHud,
@@ -260,7 +308,8 @@ Respond strictly as JSON:
     };
   }
 
-  return { ok: true, ...validated };
+  const guarded = enforceAllInGuardrail(validated, ctx);
+  return { ok: true, ...guarded };
 }
 
 export interface DeepSeekChessContext {

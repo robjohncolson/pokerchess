@@ -121,4 +121,167 @@ describe('poker table state machine & physical deck mode', () => {
       }
     }
   });
+
+  it('defends premiums against preflop all-ins across all 5 archetypes', () => {
+    const legal = {
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      callAmount: 980,
+      canBet: false,
+      canRaise: false,
+      minRaiseTo: 1000,
+      maxBetTo: 1000,
+      potOddsPct: 49,
+      spr: 0,
+    };
+    const premiums: CardCode[][] = [
+      ['As', 'Ad'],
+      ['Ks', 'Kh'],
+      ['Qs', 'Qh'],
+      ['As', 'Kd'],
+    ];
+
+    for (const arch of POKER_ARCHETYPE_LIST) {
+      for (const holeCards of premiums) {
+        const dec = decideAlgorithmicPokerAction({
+          archetype: arch,
+          tiltLevel: 10,
+          holeCards,
+          board: [],
+          street: 'preflop',
+          pot: 1020,
+          currentBet: 1000,
+          betThisStreet: 20,
+          stack: 980,
+          bigBlind: 20,
+          numActiveOpponents: 1,
+          inPosition: false,
+          facingRaise: true,
+          isPreflopAggressor: false,
+          legal,
+          facingAllIn: true,
+        });
+        expect(dec.action).toBe('call');
+      }
+    }
+  });
+
+  it('adapts to shove-spamming by calling wide preflop and catching pairs postflop', () => {
+    const maniacProfile = {
+      handsObserved: 3,
+      allInHands: 3,
+      allInPct: 100,
+      consecutiveAllIns: 3,
+      isShoveSpamming: true,
+      suspicionLevel: 'maniac' as const,
+    };
+
+    const preflopLegal = {
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      callAmount: 980,
+      canBet: false,
+      canRaise: false,
+      minRaiseTo: 1000,
+      maxBetTo: 1000,
+      potOddsPct: 49,
+      spr: 0,
+    };
+
+    for (const arch of ['bully', 'trapper', 'tilter', 'calling_station'] as const) {
+      for (const holeCards of [
+        ['7s', '7d'],
+        ['As', '9d'],
+        ['Ks', 'Jd'],
+      ] as CardCode[][]) {
+        const dec = decideAlgorithmicPokerAction({
+          archetype: arch,
+          tiltLevel: 20,
+          holeCards,
+          board: [],
+          street: 'preflop',
+          pot: 1020,
+          currentBet: 1000,
+          betThisStreet: 20,
+          stack: 980,
+          bigBlind: 20,
+          numActiveOpponents: 1,
+          inPosition: false,
+          facingRaise: true,
+          isPreflopAggressor: false,
+          legal: preflopLegal,
+          facingAllIn: true,
+          heroShoveProfile: maniacProfile,
+        });
+        expect(dec.action).toBe('call');
+      }
+    }
+
+    const flopLegal = {
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      callAmount: 900,
+      canBet: false,
+      canRaise: false,
+      minRaiseTo: 900,
+      maxBetTo: 900,
+      potOddsPct: 47,
+      spr: 0,
+    };
+
+    const postflopDec = decideAlgorithmicPokerAction({
+      archetype: 'trapper',
+      tiltLevel: 15,
+      holeCards: ['Ah', '7c'],
+      board: ['As', '9d', '2c'],
+      street: 'flop',
+      pot: 1000,
+      currentBet: 900,
+      betThisStreet: 0,
+      stack: 900,
+      bigBlind: 20,
+      numActiveOpponents: 1,
+      inPosition: false,
+      facingRaise: true,
+      isPreflopAggressor: false,
+      legal: flopLegal,
+      facingAllIn: true,
+      heroShoveProfile: maniacProfile,
+    });
+    expect(postflopDec.action).toBe('call');
+  });
+
+  it('tracks hero shove pattern and recent hand summaries across serialize/deserialize', async () => {
+    const session = new PokerTableSession({
+      dealMode: 'digital',
+      numPlayers: 2,
+      engine: 'algorithm',
+      archetypes: ['nit'],
+    });
+
+    await session.submitHeroAction('all_in');
+    const afterHand1 = session.serialize();
+    expect(afterHand1.heroAllInHandsCount).toBe(1);
+    expect(afterHand1.heroConsecutiveAllIns).toBe(1);
+    expect(afterHand1.recentHandSummaries).toHaveLength(1);
+    expect(afterHand1.recentHandSummaries?.[0]).toContain('shoved ALL-IN');
+
+    const restored = PokerTableSession.deserialize(afterHand1);
+    const afterRestore = restored.serialize();
+    expect(afterRestore.heroAllInHandsCount).toBe(1);
+    expect(afterRestore.heroConsecutiveAllIns).toBe(1);
+    expect(afterRestore.recentHandSummaries).toHaveLength(1);
+
+    await restored.startNewHand();
+    if (restored.getPublicState().actionSeat === 0) {
+      await restored.submitHeroAction('all_in');
+      const afterHand2 = restored.serialize();
+      expect(afterHand2.heroAllInHandsCount).toBe(2);
+      expect(afterHand2.heroConsecutiveAllIns).toBe(2);
+      expect(afterHand2.recentHandSummaries).toHaveLength(2);
+    }
+  });
 });

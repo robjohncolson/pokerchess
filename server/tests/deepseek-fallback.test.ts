@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  enforceAllInGuardrail,
   getDeepSeekPokerDecision,
   validateChessDecision,
   validatePokerDecision,
@@ -97,5 +98,78 @@ describe('deepseek hybrid service validation & offline fallback', () => {
     expect(validateChessDecision({ san: 'Qh5' }, candidates)).toBeNull();
     const ok = validateChessDecision({ san: 'e4', tableTalk: 'Center is mine.' }, candidates);
     expect(ok?.candidate.san).toBe('e4');
+  });
+
+  it('enforceAllInGuardrail overrides timid folds on value calls and shove-spam while allowing air folds', () => {
+    const legal = {
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      callAmount: 980,
+      canBet: false,
+      canRaise: false,
+      minRaiseTo: 1000,
+      maxBetTo: 1000,
+      potOddsPct: 49,
+      spr: 0,
+    };
+
+    const valueOverride = enforceAllInGuardrail(
+      { action: 'fold', internalRead: 'Scared of big bet.' },
+      {
+        facingAllIn: true,
+        legal,
+        mathAnchor: {
+          handName: 'Pocket Pair',
+          equityPct: 68,
+          draws: [],
+          boardTexture: 'preflop',
+          baselineAction: 'call',
+        },
+      }
+    );
+    expect(valueOverride.action).toBe('call');
+    expect(valueOverride.internalRead).toContain('Math guardrail');
+
+    const spamOverride = enforceAllInGuardrail(
+      { action: 'fold', internalRead: 'Too much pressure.' },
+      {
+        facingAllIn: true,
+        legal,
+        heroShoveProfile: {
+          handsObserved: 3,
+          allInHands: 3,
+          allInPct: 100,
+          consecutiveAllIns: 3,
+          isShoveSpamming: true,
+          suspicionLevel: 'maniac',
+        },
+        mathAnchor: {
+          handName: 'Pair',
+          equityPct: 48,
+          draws: [],
+          boardTexture: 'dry',
+          baselineAction: 'call',
+        },
+      }
+    );
+    expect(spamOverride.action).toBe('call');
+    expect(spamOverride.tableTalk).toContain('All-in again?');
+
+    const airFold = enforceAllInGuardrail(
+      { action: 'fold', internalRead: 'Garbage hand.' },
+      {
+        facingAllIn: true,
+        legal,
+        mathAnchor: {
+          handName: 'High Card',
+          equityPct: 22,
+          draws: [],
+          boardTexture: 'dry',
+          baselineAction: 'fold',
+        },
+      }
+    );
+    expect(airFold.action).toBe('fold');
   });
 });
